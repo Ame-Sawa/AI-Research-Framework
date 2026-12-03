@@ -1,24 +1,30 @@
 ---
 name: subagent-ops
-description: 跨 Codex 与 Antigravity 桌面端通用的多智能体工程协作流水线。当用户要求初始化协作目录（init）、拆解并行任务、冻结架构契约、派发只读侦察或多假设排障子智能体、使用 git worktree 隔离并行开发、或执行零上下文对抗审查与串行合并门禁时触发。
+description: 跨 Codex、Antigravity 与 OpenCode 通用的多智能体工程协作流水线。当用户要求初始化协作目录（init）、拆解并行任务、冻结架构契约、派发只读侦察或多假设排障子智能体、使用 git worktree 隔离并行开发、或执行零上下文对抗审查与串行合并门禁时触发。
 ---
 
-# Unified Subagent Engineering Operations (Codex + Antigravity Shared)
+# Unified Subagent Engineering Operations (Codex + Antigravity + OpenCode Shared)
 
-本工作区由 **Codex 桌面端** 与 **Antigravity 桌面端** 共同操作。严禁将全局任务状态寄托在任何单一客户端的聊天窗口或私有 UI 面板中——仓库主干下的 `.agent-ops/` 目录是跨工具唯一事实来源（SSoT）。
+本工作区由 **Codex**、**Antigravity** 与 **OpenCode** 共同操作。严禁将全局任务状态寄托在任何单一客户端的聊天窗口或私有 UI 面板中——仓库主干下的 `.agent-ops/` 目录是跨工具唯一事实来源（SSoT）。
 
 ## 0. 宿主环境自适应准则（Runtime Auto-Adaptation）
 
-无论当前由哪款桌面端加载本技能，均须遵守共享底座铁律，并根据当前宿主环境自动启用对应执行原语：
+无论当前由哪款客户端加载本技能，均须遵守共享底座铁律，并根据当前宿主环境自动启用对应执行原语：
 
-- **双端通用底座铁律**：
-  - **主工作区洁净保护**：主工作区（Main Checkout）仅用于接口契约设计（Commit 0）、更新 `.agent-ops/` 账本与最终串行合并；一切并行模块编码必须在 `../<repo>-worktrees/<TASK_ID>` 独立工作树内进行。
-  - **跨端文件系统原子锁**：认领任何任务或执行主干合并前，必须通过 `mkdir <MAIN_REPO>/.agent-ops/locks/<LOCK_NAME>.lock` 原子抢锁（操作系统保证目录创建互斥），防止双端同时操作同一任务。
+- **三端通用底座铁律**：
+  - **主工作区洁净保护**：主工作区（Main Checkout）仅用于接口契约设计（Commit 0）、更新 `.agent-ops/` 账本与最终串行合并；一切并行模块编码必须在 `../<repo>-worktrees/<TASK_ID>`（或 OpenCode 托管 Worktree）独立工作树内进行。
+  - **跨端文件系统原子锁**：认领任何任务或执行主干合并前，必须通过 `mkdir <MAIN_REPO>/.agent-ops/locks/<LOCK_NAME>.lock` 原子抢锁（操作系统保证目录创建互斥），防止多端同时操作同一任务。
 - **当运行于 Antigravity 桌面端时**：
-  - **禁止 Artifact 状态孤岛**：在 Planning 模式下生成的 Implementation Plan / Task List 获批后，必须立即同步写入 `.agent-ops/ARCHITECTURE_CONTRACT.md` 与 `.agent-ops/TASK_LEDGER.json`，确保 Codex 随时可见。
+  - **禁止 Artifact 状态孤岛**：在 Planning 模式下生成的 Implementation Plan / Task List 获批后，必须立即同步写入 `.agent-ops/ARCHITECTURE_CONTRACT.md` 与 `.agent-ops/TASK_LEDGER.json`，确保其他客户端随时可见。
   - **独立端口预览联调**：启动本地前端/API 服务或浏览器验证前，必须读取当前 Worktree 下 `.env.agent` 中的 `AGENT_TEST_PORT`（`18000 + offset`），严禁占用默认固定端口与后台任务冲突。
 - **当运行于 Codex 桌面端 / CLI 时**：
   - **多线程沙盒与异步批处理**：优先认领正交后端/算法实现、单测补全与重构工单；可在桌面端将新线程工作目录绑定至对应 `<WORKTREE_PATH>`，或通过无头命令 `codex exec --full-auto -C <WORKTREE_PATH> - < .agent-ops/briefs/<TASK_ID>.md` 批量推进。
+- **当运行于 OpenCode（Desktop / TUI / CLI）时**：
+  - **原生 Worktree 与会话迁移**：优先使用 Code Mode 原生工具 `tools.opencode.worktree_create({ name })`、`tools.opencode.worktree_list()`、`tools.opencode.worktree_remove({ directory })` 管理隔离工作树，并在需要切换工作目录时调用 `tools.opencode.session.move({ directory })`（注意迁移在下一个安全边界生效，勿在同一次 `execute` 调用中混跑目标目录依赖工具）；在无 `bash` 的 Windows 环境下，使用 PowerShell / Python 直接生成 `.env.agent` 端口配置与复制本地 `.env`。
+  - **原生异步 Subagent 调度**：`MODE_A_EXPLORE` 只读侦察优先通过 `subagent` 工具派生内置 `explore` 代理；`MODE_C_WORKTREE` / `MODE_D_RACE` 或多步独立任务派生 `general` 或自定义编码子代理（所有 subagent 默认后台异步运行，主控等待 `<background-result>` 自动回调，严禁轮询）；`MODE_B_REVIEW` 零上下文对抗审查可直接派生只读子代理（或自定义无写权限的 `reviewer` subagent）仅读取契约与 `git diff`。
+  - **Code Mode 聚合与自动化**：跨多文件检索或并发工具调用优先用 `execute`（Code Mode）在沙箱内聚合结果后再返回主会话，降低上下文膨胀；如需定时巡检或超时看门狗，可使用 `tools.automation.create(...)`。
+  - **内置浏览器预览联调（Desktop）**：需前端/UI 验收时，结合 `.env.agent` 中的 `AGENT_TEST_PORT` 启服后，优先通过 `tools.browser.*`（打开页面、DOM 快照、Console/Network 检查、截图）完成自动化验证。
+  - **无头批处理（可选）**：当环境安装 `opencode` CLI 时，亦可通过 `opencode run --standalone --agent build` 执行无头任务或 CI 审查。
 
 ## 1. 幂等自举初始化工作流（init）
 
@@ -56,8 +62,8 @@ description: 跨 Codex 与 Antigravity 桌面端通用的多智能体工程协�
   "title": "高内聚子模块实现与定向单测",
   "topology": "MODE_A_EXPLORE | MODE_B_REVIEW | MODE_C_WORKTREE | MODE_D_RACE",
   "status": "BLOCKED | READY | CLAIMED | VERIFYING | REVIEWING | MERGE_QUEUED | MERGED | FAILED_ESCALATED",
-  "assigned_engine": "any | codex | antigravity",
-  "reviewer_engine": "cross | codex | antigravity",
+  "assigned_engine": "any | codex | antigravity | opencode",
+  "reviewer_engine": "cross | codex | antigravity | opencode",
   "depends_on": [],
   "owned_paths": ["src/module_a/**", "tests/module_a/**"],
   "forbidden_paths": ["src/core/**", ".agent-ops/ARCHITECTURE_CONTRACT.md"],
@@ -72,7 +78,9 @@ description: 跨 Codex 与 Antigravity 桌面端通用的多智能体工程协�
 }
 ```
 
-### 1.4 生成 `scripts/spawn-agent-worktree.sh` 并执行 `chmod +x`
+### 1.4 生成 `scripts/spawn-agent-worktree.sh`（Unix / Git Bash）或使用 OpenCode 原生 Worktree
+
+> **OpenCode / Windows 无 Bash 环境适配**：在 OpenCode 中优先调用 Code Mode 原生工具 `tools.opencode.worktree_create({ name: "<TASK_ID>" })` 创建隔离工作树，并用 PowerShell / Python 复制 `.env.test`/`.env`、按任务哈希写入 `.env.agent`（`AGENT_TEST_PORT = 18000 + (zlib.crc32(task_id.encode()) % 500)`），无需强依赖 `.sh` 脚本与 Unix `ln -s`。在具备 Bash 的环境下生成以下脚本并执行 `chmod +x`：
 
 自动补齐裸 `git worktree` 缺失的环境变量、依赖软链与隔离测试端口，防止子智能体因首次测试报环境错误而盲改配置：
 
@@ -119,9 +127,11 @@ echo "AGENT_TEST_PORT=${AGENT_TEST_PORT}" > "${TARGET_DIR}/.env.agent"
 echo "[OK] worktree=${TARGET_DIR} branch=${BRANCH_NAME} port=${AGENT_TEST_PORT}"
 ```
 
-### 1.5 生成 `.agent-ops/verify-gate.sh` 并执行 `chmod +x`
+### 1.5 生成门禁脚本 `.agent-ops/verify-gate.sh`（及跨平台 `.agent-ops/verify-gate.py`）
 
-通过 `--git-common-dir` 自动定位主工作区账本（在主仓或任意 Worktree 内均可直接调用），零 Token 消耗完成 Gate 1 与 Gate 2：
+通过 `--git-common-dir` 自动定位主工作区账本（在主仓或任意 Worktree 内均可直接调用），零 Token 消耗完成 Gate 1 与 Gate 2。
+
+> **Windows / OpenCode 跨平台说明**：在无 `bash` 的 Windows 环境下，直接将下方内嵌 Python 逻辑独立保存为 `.agent-ops/verify-gate.py`（开头自行通过 `git rev-parse --git-common-dir` 推导 `LEDGER_FILE`），执行 `python .agent-ops/verify-gate.py <TASK_ID> [BASE_BRANCH]` 即可获得完全一致的 Gate 1 + Gate 2 校验（Windows 无 `flock` 时自动跳过加锁包装）。在具备 Bash 的环境下同时生成 `.agent-ops/verify-gate.sh` 并执行 `chmod +x`：
 
 ```bash
 #!/usr/bin/env bash
@@ -201,7 +211,7 @@ PY
 
 ### 2.1 按物理文件所有权（而非模糊功能点）计算重叠度
 
-- **预测修改文件重叠度 < 20%**：直接启用 **模式 C（先契约后分治）**——先在主干完成 Commit 0 冻结共享接口契约，再跑 `spawn-agent-worktree.sh` 并行派发独立分支。
+- **预测修改文件重叠度 < 20%**：直接启用 **模式 C（先契约后分治）**——先在主干完成 Commit 0 冻结共享接口契约，再跑 `spawn-agent-worktree.sh`（或 OpenCode 原生 `tools.opencode.worktree_create`）并行派发独立分支。
 - **预测修改文件重叠度 20%–50%**：两阶段执行——第一阶段单智能体提取公共契约、基类与注册表合入主干；第二阶段分拆 Worktree 并行填充各自实现。
 - **预测修改文件重叠度 > 50%**：严禁拆分并行写 Worker！强制退回单智能体串行开发，仅允许挂载只读探索（模式 A）与零上下文独立审查（模式 B）。
 
@@ -249,7 +259,7 @@ PY
 - 工具调用硬上限：最多 <MAX_TOOL_CALLS> 次。
 
 ## 4. 验收门禁与防膨胀交接格式（Verification & Handoff）
-1. 在当前 Worktree 执行 `<MAIN_REPO>/.agent-ops/verify-gate.sh <TASK_ID> <BASE_BRANCH>` 直至退出码为 `0`。
+1. 在当前 Worktree 执行 `<MAIN_REPO>/.agent-ops/verify-gate.sh <TASK_ID> <BASE_BRANCH>`（Windows / OpenCode 无 Bash 环境执行 `python <MAIN_REPO>/.agent-ops/verify-gate.py <TASK_ID> <BASE_BRANCH>`）直至退出码为 `0`。
 2. 将完整设计说明、测试覆盖点写入 `<MAIN_REPO>/.agent-ops/handoffs/<TASK_ID>.md`。
 3. 向主控会话仅返回 ≤ 200 字（150–300 tokens）的极简回执（严禁在对话中粘贴大段代码）：
    - `STATUS`: `DONE` | `BLOCKED_BY_CONTRACT` | `FAILED_VERIFY`
@@ -270,9 +280,9 @@ PY
 任何子分支合入主干前必须依次闯过四关：
 
 - **Gate 1（静态契约与文件越界守卫） & Gate 2（秒级定向单测）**：
-  在对应 Worktree 运行 `.agent-ops/verify-gate.sh <TASK_ID> <BASE_BRANCH>`，全绿后将账本状态置为 `REVIEWING`。
-- **Gate 3（零上下文对抗性审查 — 优先双端交叉互审）**：
-  - **会话隔离**：优先由另一款桌面端审查（Codex 审 Antigravity 分支，Antigravity 审 Codex 分支；单端运行时必须开启零前置对话历史的全新独立会话）。
+  在对应 Worktree 运行 `.agent-ops/verify-gate.sh <TASK_ID> <BASE_BRANCH>`（Windows / OpenCode 无 Bash 环境运行 `python .agent-ops/verify-gate.py <TASK_ID> <BASE_BRANCH>`），全绿后将账本状态置为 `REVIEWING`。
+- **Gate 3（零上下文对抗性审查 — 优先跨端交叉互审）**：
+  - **会话隔离**：优先由另一款客户端审查（Codex / Antigravity / OpenCode 交叉互审；单端运行时必须开启零前置对话历史的全新独立会话，在 OpenCode 中可直接派生零前置上下文的只读 `subagent` 执行）。
   - **唯一输入**：仅读取 `.agent-ops/ARCHITECTURE_CONTRACT.md` 与 `git diff <BASE_BRANCH>...agent/<TASK_ID>`（必要时只读切片查阅上下文，严禁改代码）。
   - **五大重点猎杀项**（明确跳过纯个人代码风格吹毛求疵 `skip style`）：
     1. **契约与边界违约**：越权改动非所属模块、破坏公开接口签名或状态机确定性。
@@ -284,4 +294,4 @@ PY
 - **Gate 4（Refinery 单线程串行合并回归）**：
   - 获得 `APPROVE` 后状态置为 `MERGE_QUEUED`，先抢占全局合并锁 `mkdir <MAIN_REPO>/.agent-ops/locks/REFINERY.lock`（保证双端绝对串行合流）。
   - 在 Worktree 内执行 `git rebase <BASE_BRANCH>` 并跑通跨模块全量集成门禁；全绿后切回干净主工作区执行快进合入（`git merge --ff-only agent/<TASK_ID>`）。
-  - 将账本状态更新为 `MERGED`（同时检查并解锁下游依赖它的 `BLOCKED` 任务为 `READY`），执行 `git worktree remove` 销毁临时目录，并清理 `<TASK_ID>.lock` 与 `REFINERY.lock`。
+  - 将账本状态更新为 `MERGED`（同时检查并解锁下游依赖它的 `BLOCKED` 任务为 `READY`），执行 `git worktree remove`（在 OpenCode 中优先调用 `tools.opencode.worktree_remove`）销毁临时目录，并清理 `<TASK_ID>.lock` 与 `REFINERY.lock`。

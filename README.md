@@ -1,6 +1,6 @@
 # AI-Research-Framework
 
-面向个人科研、文献沉淀与工程落地的跨设备全局 Agent Skills 套件（适配 **Codex** 与 **Antigravity** 桌面端 / CLI）。
+面向个人科研、文献沉淀与工程落地的跨设备全局 Agent Skills 套件（适配 **Codex**、**Antigravity** 与 **OpenCode** 桌面端 / CLI）。
 
 本仓库将四套正交技能整合为从**原始资料解析 → 联邦知识库编译 → 规格驱动工程设计 → 多智能体并行交付**的完整闭环，用于在多台设备之间统一分发与同步工作流规范。
 
@@ -22,7 +22,7 @@ flowchart LR
 | **文档解析层** | [`mineru`](skills/mineru/SKILL.md) | 本地 / Colab 文档解析、OCR、表格与公式提取、分页续读与稳定 `doc:...` 定位符引用 | 阅读、转换、检索或引用 PDF / 扫描件 / Office / HTML 等非纯文本文档 |
 | **知识底座层** | [`knowledge-base`](skills/knowledge-base/SKILL.md) | 跨领域联邦知识库全生命周期管理（`KB_HUB.md`、Pre-Ingest 门禁、Tier 0/1 懒解析、`wiki/` 专题编译、`rg` / `qmd` 检索、`lint_kb.py` 巡检） | 初始化知识库、批量迁入文献、懒解析编译、跨学科查资料与一致性巡检 |
 | **工程消费层** | [`kb-engineering`](skills/kb-engineering/SKILL.md) | 叠加在 `knowledge-base` 之上：对齐 `baseline/` 约束、强制回查 `raw/docs/` 原文核验精确规格、先出 `specs/` 规格书再编码并反哺 `wiki/` | 技术选型、架构设计、模块开发、协议/公式边界核对与排障 |
-| **协作交付层** | [`subagent-ops`](skills/subagent-ops/SKILL.md) | 跨 Codex 与 Antigravity 共享的多智能体工程流水线：`.agent-ops/` 唯一事实源、原子锁、`git worktree` 隔离开发、零上下文对抗审查与串行合并 | 初始化协作目录、拆解并行任务、冻结接口契约、多智能体并行开发与审查合并 |
+| **协作交付层** | [`subagent-ops`](skills/subagent-ops/SKILL.md) | 跨 Codex、Antigravity 与 OpenCode 共享的多智能体工程流水线：`.agent-ops/` 唯一事实源、原子锁、`git worktree` / OpenCode 原生 Worktree 隔离开发、零上下文对抗审查与串行合并 | 初始化协作目录、拆解并行任务、冻结接口契约、多智能体并行开发与审查合并 |
 
 ---
 
@@ -64,11 +64,13 @@ cd AI-Research-Framework
 .\install.ps1
 ```
 
-如需同步到其他目录（例如 `~/.gemini/antigravity/skills`）：
+如需同步到其他目录（例如 `~/.gemini/antigravity/skills` 或 `~/.config/opencode/skills`）：
 
 ```powershell
 .\install.ps1 -Target "$env:USERPROFILE\.gemini\antigravity\skills"
 ```
+
+> **OpenCode 用户快捷方式**：也可以无需重复拷贝，直接在全局 `~/.config/opencode/opencode.jsonc` 中添加 `"skills": ["~/.codex/skills"]` 共享同一份技能目录。
 
 ### macOS / Linux (Bash)
 
