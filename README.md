@@ -2,7 +2,7 @@
 
 面向个人科研、文献沉淀与工程落地的跨设备全局 Agent Skills 套件（适配 **Codex**、**Antigravity** 与 **OpenCode** 桌面端 / CLI）。
 
-本仓库将五套正交技能整合为从**原始资料解析 → 联邦知识库编译 → 规格驱动工程设计 → 多智能体并行交付 + 运行时防漂移护栏**的完整闭环，用于在多台设备之间统一分发与同步工作流规范。
+本仓库将六套正交技能整合为从**原始资料解析 → 联邦知识库编译 → 规格驱动工程设计 → 多智能体并行交付 + 运行时防漂移护栏与云端算力运维**的完整闭环，用于在多台设备之间统一分发与同步工作流规范。
 
 ---
 
@@ -25,7 +25,8 @@ flowchart LR
 | **知识底座层** | [`knowledge-base`](skills/knowledge-base/SKILL.md) | 跨领域联邦知识库全生命周期管理（`KB_HUB.md`、Pre-Ingest 门禁、Tier 0/1 懒解析、`wiki/` 专题编译、`rg` / `qmd` 检索、`lint_kb.py` 巡检） | 初始化知识库、批量迁入文献、懒解析编译、跨学科查资料与一致性巡检 |
 | **工程消费层** | [`kb-engineering`](skills/kb-engineering/SKILL.md) | 叠加在 `knowledge-base` 之上：对齐 `baseline/` 约束、强制回查 `raw/docs/` 原文核验精确规格、先出 `specs/` 规格书再编码并反哺 `wiki/` | 技术选型、架构设计、模块开发、协议/公式边界核对与排障 |
 | **协作交付层** | [`subagent-ops`](skills/subagent-ops/SKILL.md) | 跨 Codex、Antigravity 与 OpenCode 共享的多智能体工程流水线：`.agent-ops/` 唯一事实源、原子锁、`git worktree` / OpenCode 原生 Worktree 隔离开发、零上下文对抗审查与串行合并 | 初始化协作目录、拆解并行任务、冻结接口契约、多智能体并行开发与审查合并 |
-| **防漂移护栏层** | [`anti-drift-harness`](skills/anti-drift-harness/SKILL.md) | 面向超长会话与算法/工程迭代的三层防漂移门禁：全局 L1 Hook（锚点防失忆脉冲、Context Rot 水位预警、打地鼠循环熔断）、项目级 L2 实验账本平台期锁与 L3 零上下文审查闭环 | 新机器一键部署/卸载/巡检防漂移 Hook、为长周期实验项目接入平台期门禁、复盘框架设计与边界 |
+| **防漂移护栏层** | [`anti-drift-harness`](skills/anti-drift-harness/SKILL.md) | 面向超长会话与算法/工程迭代的三层防漂移门禁与确定性硬护栏：全局 L1 Hook（锚点防失忆脉冲、Context Rot 水位预警、打地鼠循环熔断）、确定性硬护栏（`guardrails.py` 含 `manage_task(status)` 45s/2 次忙等轮询熔断、缺省超时注入与只读区保护）、项目级 L2 实验账本平台期锁与 L3 零上下文审查闭环 | 新机器一键部署/卸载/巡检防漂移与确定性硬护栏 Hook、为长周期实验项目接入平台期门禁、复盘框架设计与边界 |
+| **云端算力运维层** | [`cloud-gpu-ops`](skills/cloud-gpu-ops/SKILL.md) | 云端多卡 GPU 训练实例与 SSH 远程长任务的固定心跳、启动验活与看门狗等待分离（挂完 `schedule` 后零工具调用结束 turn）、PowerShell→SSH 引号契约与零闲置止损纪律 | 操作远程 SSH 服务器、租用云端 GPU 实例启动/巡检训练任务与止损回收 |
 
 ---
 
@@ -51,18 +52,20 @@ AI-Research-Framework/
     │   └── SKILL.md
     ├── subagent-ops/                           # 多智能体协作与 Worktree 流水线
     │   └── SKILL.md
-    └── anti-drift-harness/                     # 三层自动化防漂移门禁（L1 Hook + L2 实验锁）
-        ├── SKILL.md
-        ├── references/                         # 设计复盘、文献依据与 Schema 契约
-        ├── scripts/                            # drift_guard.py / experiment_gate.py / install_hooks.py / 单测
-        └── templates/DRIFT_GUARD.example.json
+    ├── anti-drift-harness/                     # 三层自动化防漂移门禁 + 确定性硬护栏（L1 Hook + L2 实验锁）
+    │   ├── SKILL.md
+    │   ├── references/                         # 设计复盘、文献依据与 Schema 契约
+    │   ├── scripts/                            # drift_guard.py / guardrails.py / experiment_gate.py / install_hooks.py / 单测
+    │   └── templates/DRIFT_GUARD.example.json
+    └── cloud-gpu-ops/                          # 云端 GPU 训练实例与 SSH 长任务看门狗/止损纪律
+        └── SKILL.md
 ```
 
 ---
 
 ## 快速安装与跨设备同步
 
-安装脚本默认将 `skills/` 下的 5 个技能同步至 `~/.codex/skills/`，**仅覆盖更新本仓库包含的技能目录**，不会影响目标目录中已有的其他自定义技能。
+安装脚本默认将 `skills/` 下的 6 个技能同步至 `~/.codex/skills/`，**仅覆盖更新本仓库包含的技能目录**，不会影响目标目录中已有的其他自定义技能。
 
 ### Windows (PowerShell)
 

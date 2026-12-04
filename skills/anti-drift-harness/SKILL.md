@@ -69,3 +69,4 @@ python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\instal
 
 - 设计动机、真实事故复盘与文献依据：[references/design-rationale.md](references/design-rationale.md)
 - 配置文件 Schema、状态机与 Hook 契约：[references/schema-and-contracts.md](references/schema-and-contracts.md)
+- 协同护栏说明：超长上下文下的 `manage_task(status)` 高频忙等轮询退化（如挂完 `schedule` 后仍连续轮询导致空转烧额度）由全局确定性硬护栏 `~/.gemini/config/hooks/guardrails.py`（Rule 6：45 秒内同 `TaskId` 超过 2 次直接 `PreToolUse` 硬熔断）兜底。
