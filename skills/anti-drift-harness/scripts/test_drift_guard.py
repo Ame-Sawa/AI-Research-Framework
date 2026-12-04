@@ -16,6 +16,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 import drift_guard
 import experiment_gate
 import install_hooks
+import relay_handoff
 
 
 class TestAntiDriftHarness(unittest.TestCase):
@@ -171,6 +172,57 @@ class TestAntiDriftHarness(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(json.loads(proc.stdout), {"decision": "allow"})
+
+    def test_relay_handoff_chinese_title_and_safety_rails(self) -> None:
+        # 1. Missing handoff fails with code 2
+        code, res = relay_handoff.trigger_relay(self.ws, dry_run=True)
+        self.assertEqual(code, 2)
+
+        # 2. Auto-generate handoff & infer readable Chinese topic in title
+        sent: list[tuple[str, dict, dict]] = []
+
+        def fake_post(url: str, headers: dict, body: dict) -> dict:
+            sent.append((url, headers, body))
+            return {"conversation": {"id": f"conv-relay-{len(sent)}"}}
+
+        fake_env = {
+            "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:43210",
+            "ANTIGRAVITY_CSRF_TOKEN": "tok-abc",
+            "ANTIGRAVITY_PROJECT_ID": "proj-1",
+            "ANTIGRAVITY_CONVERSATION_ID": self.cid,
+        }
+        code, res = relay_handoff.trigger_relay(
+            self.ws,
+            summary="存活率已达 90%",
+            rejected="局部调阈值路线已证伪",
+            next_action="实现 PrepVM 蒙特卡洛前瞻测试",
+            max_relays=2,
+            env=fake_env,
+            http_post=fake_post,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(res["new_conversation_id"], "conv-relay-1")
+        self.assertIn("[接力 #1] repo · 实现 PrepVM 蒙特卡洛前瞻测试", res["title"])
+        self.assertEqual(sent[0][2]["projectId"], "proj-1")
+        self.assertEqual(sent[0][2]["model"], "pro")
+
+        # 3. Second relay with explicit Chinese title succeeds; third hits max_relays=2 (code 4)
+        code2, res2 = relay_handoff.trigger_relay(
+            self.ws, title="M4 宏观控制验证", max_relays=2, env=fake_env, http_post=fake_post
+        )
+        self.assertEqual(code2, 0)
+        self.assertEqual(res2["title"], "[接力 #2] repo · M4 宏观控制验证")
+
+        code3, _ = relay_handoff.trigger_relay(self.ws, max_relays=2, env=fake_env, http_post=fake_post)
+        self.assertEqual(code3, 4)
+
+        # 4. Reset clears generation cap; L2 plateau lock blocks relay with code 3
+        self.assertEqual(relay_handoff.reset_relay_state(self.ws), 0)
+        experiment_gate.record_and_check_gate(
+            self.ws, "m4", "src/gov.py", 10.0, {"survival": 50.0}, {"survival": (">=", 75.0)}, emit_stderr=False
+        )
+        code_locked, _ = relay_handoff.trigger_relay(self.ws, max_relays=2, env=fake_env, http_post=fake_post)
+        self.assertEqual(code_locked, 3)
 
 
 if __name__ == "__main__":

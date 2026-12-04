@@ -19,7 +19,7 @@ description: 面向超长会话与算法/工程迭代的自动化防漂移门禁
 | :--- | :--- | :--- | :--- |
 | **L1 · 全局 Hook 引擎** | `scripts/drift_guard.py` → `~/.gemini/config/hooks/drift_guard.py` | 监听 `PostToolUse` / `PreInvocation` / `PreToolUse`，跨项目零侵入追踪锚点失忆、上下文水位、单文件连续“改-跑”循环与 L2 锁文件 | 软提醒走 `PreInvocation` 注入；硬拦截走 `PreToolUse` `deny`；`PostToolUse` 真实观测到 `read_file` 或 `invoke_subagent` 后自动清零解锁 |
 | **L2 · 项目级实验门禁** | `.agents/DRIFT_GUARD.json` + `scripts/experiment_gate.py` | 记录每轮实验主指标与耦合护栏至 `experiments/ledger.jsonl`；连续平台期或护栏违约时自动写 `.agents/.gate_lock.json` 与 L1 联动 | 仅锁定陷入平台期的旧脚本，不锁新架构文件；通过 L3 零上下文审查或删除锁条目解锁 |
-| **L3 · 零上下文对抗审查** | 复用只读 `research` Subagent（同 `subagent-ops` `MODE_B_REVIEW`） | 打破主会话 150k+ token 下的连贯叙事惯性与自我增强偏置，独立对照总纲与最近实验账本输出二元 `PASS/FAIL` | 仅在触发重熔断/L2 锁时按需派发，平时零额外开销 |
+| **L3 · 零上下文对抗审查 & 自动接力** | 复用只读 `research` Subagent + `scripts/relay_handoff.py` | ① 打破主会话 150k+ token 下的自我增强偏置，输出二元 `PASS/FAIL`；② 达到 `220k` 高危水位时，将阶段结论落盘 `.agents/HANDOFF.md` 并调用 `ConversationService/CreateConversation` 自动开启全新 0-token 中文命名接力会话 | 仅在触发重熔断/L2 锁或 `220k` 水位时触发；内置 L2 锁互锁与 `max_relays=5` 防失控上限 |
 
 ## 3. 标准操作流（SOP）
 
@@ -60,7 +60,23 @@ python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\instal
    ```
 3. 若连续 `2` 轮同路线相对历史最高主指标增量 `< 2.0` 或任一护栏违约，脚本自动写入 `.agents/.gate_lock.json` 并以 `exit 2` 退出；L1 Hook 随即物理阻断对该脚本的后续 `edit_file`。
 
-### 3.3 触发拦截后的标准处置（严禁绕过）
+### 3.3 达到 `220k` 水位的无人值守自动接力（Relay Handoff）
+
+当 `PreInvocation` 提示上下文进入 `220k+` Context Rot 高危区时，无需停下来等待人工手动 `/compact`：
+
+```powershell
+python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\relay_handoff.py" `
+  --workspace . `
+  --title "M3 蒙特卡洛前瞻验证" `
+  --summary "存活率 90% 达标，启发式脚本已冻结" `
+  --rejected "连续 4 轮局部调阈值均 < 2 pp 增益" `
+  --next-action "按总纲 v3.0 实现零魔法系数的 PrepVM 蒙特卡洛前瞻上限测试"
+```
+
+- 自动以 `[接力 #N] <项目名> · <中文主题>` 命名新会话（未传 `--title` 时自动从 `.agents/HANDOFF.md` 提取可读中文主题），默认继承项目 ID 与 `pro` 档位模型。
+- **双安全锁**：若存在未解除的 L2 平台期硬锁（`exit 3`）或已达 `max_relays` 上限（默认 `5`，`exit 4`），拒绝继续自动接力并强制交回人类复核；确认无误后可用 `--reset` 重置接力计数。
+
+### 3.4 触发拦截后的标准处置（严禁绕过）
 
 - **命中“打地鼠熔断”**：执行 `read_file` 读取 `reason` 列出的任一锚点文档，对照总纲红线判断是否应停手切架构；`read_file` 完成后 L1 自动清零计数放行。
 - **命中“L2 平台期硬锁”**：严禁直接删锁继续微调。必须先派发只读 `research` 子代理，仅传入 `anchor_docs` + `ledger.jsonl` 最近 5 条 + 当前脚本 diff，做零上下文对抗审查；收到审查结论后（`PostToolUse` 观测到 `invoke_subagent` 或按审查结果切新脚本），再推进下一步。

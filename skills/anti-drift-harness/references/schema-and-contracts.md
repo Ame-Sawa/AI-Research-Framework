@@ -114,3 +114,7 @@
   - `status`：输出是否已安装、脚本字节哈希是否与 Skill 源一致、`hooks.json` 挂载状态。
 - **`experiment_gate.py` API & CLI**：
   - `record_and_check_gate(...)`：追加 JSONL 记录到 `experiments/ledger.jsonl`；按 `route` 检查最近连续 `patience`（默认 2）轮相对此前历史最佳 `primary_metric` 增量是否 `< min_gain`（默认 `2.0`），或任一 `guardrail` 违反 `guardrail_rules`；若触发，则写入 `.agents/.gate_lock.json` 锁定 `script_path`，打印最近 4 轮趋势表并返回非零码 `2`（CLI 模式）或 `GateResult(triggered=True, ...)`。
+- **`relay_handoff.py` 无人值守接力契约**：
+  - 依赖 `.agents/HANDOFF.md`（非空，可通过 `--summary/--rejected/--next-action` 生成）与 Antigravity 本地环境变量（`ANTIGRAVITY_LS_ADDRESS`、`ANTIGRAVITY_CSRF_TOKEN`、`ANTIGRAVITY_PROJECT_ID`、`ANTIGRAVITY_CONVERSATION_ID`）。
+  - 标题默认格式：`[接力 #N] <项目名> · <中文主题>`（优先取 `--title`，否则自动从 `.agents/HANDOFF.md` 的「下一步」首行提取）。
+  - 退出码矩阵：`0` 接力成功 / `2` 交接单缺失或为空 / `3` 命中未解除的 L2 平台期硬锁 / `4` 达到 `max_relays` 上限（状态落盘 `.agents/.relay_state.json`，`--reset` 清零）/ `5` 缺少本地服务环境变量 / `6` HTTP 调用失败。

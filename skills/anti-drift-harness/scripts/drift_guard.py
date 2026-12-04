@@ -151,7 +151,12 @@ def invocation(state, thresholds, anchors, tokens, now):
                 or steps - state["last_critical_warn_step"] >= 5):
             state["last_critical_warn_ts"] = now
             state["last_critical_warn_step"] = steps
-            return injected(f"上下文已达 {tokens:,} tokens。请先落盘关键结论，再 /compact 或新开会话。")
+            return injected(
+                f"上下文已达 {tokens:,} tokens（进入 Context Rot 高危区）。"
+                "若为无人值守长任务：请先将阶段结论、已证伪路线与下一步动作写入 `.agents/HANDOFF.md`，"
+                "再运行 `~/.codex/skills/anti-drift-harness/scripts/relay_handoff.py --title \"<简短中文主题>\"` 自动开启 0-token 接力新会话并结束本会话；"
+                "若为交互式会话：请落盘后执行 `/compact`。"
+            )
     elif (state["steps_since_anchor"] >= thresholds["steps_since_anchor_warn"]
           or tokens >= thresholds["context_tokens_warn"]):
         if steps - state["last_warn_step"] >= 10:

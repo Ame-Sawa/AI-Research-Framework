@@ -23,5 +23,10 @@
     "docs/",
     "tests/"
   ],
-  "lock_unlock_mode": "subagent_or_manual"
+  "lock_unlock_mode": "subagent_or_manual",
+  "relay": {
+    "max_relays": 5,
+    "model": "pro",
+    "handoff_file": ".agents/HANDOFF.md"
+  }
 }
