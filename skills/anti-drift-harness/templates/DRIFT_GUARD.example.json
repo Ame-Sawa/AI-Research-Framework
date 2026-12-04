@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "anchor_docs": [
+    "AGENTS.md",
+    "docs/architecture/master_plan.md"
+  ],
+  "thresholds": {
+    "steps_since_anchor_warn": 25,
+    "context_tokens_warn": 120000,
+    "context_tokens_critical": 220000,
+    "max_patch_cycles_without_anchor": 4
+  },
+  "watched_extensions": [
+    ".py",
+    ".cs",
+    ".ts",
+    ".tsx",
+    ".cpp",
+    ".hlsl"
+  ],
+  "ignore_path_prefixes": [
+    ".agents/",
+    "docs/",
+    "tests/"
+  ],
+  "lock_unlock_mode": "subagent_or_manual"
+}

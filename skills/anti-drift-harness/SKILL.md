@@ -1,0 +1,71 @@
+---
+name: anti-drift-harness
+description: 面向超长会话与算法/工程迭代的自动化防漂移门禁体系（Anti-Drift Harness）。用于：(1) 在任意机器一键部署、升级、卸载或巡检全局 L1 防漂移 Hook（drift_guard.py）；(2) 为具体项目初始化 L2 实验账本与平台期门禁（.agents/DRIFT_GUARD.json + experiment_gate.py）；(3) 复盘并向用户解释这套防漂移框架的设计动机、文献依据、触发/解锁状态机与已知物理边界。
+---
+
+# Anti-Drift Harness（自动化防漂移门禁体系）
+
+本 Skill 是三层防漂移门禁的**唯一真源（SSoT）**。`~/.gemini/config/hooks/drift_guard.py` 仅作为安装脚本部署出去的运行副本；任何升级、迁移新机器或事后复盘，均以本目录为准。
+
+## 1. 适用场景与触发
+
+- **新机器部署 / 本机升级 / 卸载 / 巡检**：通过 `scripts/install_hooks.py` 幂等管理 `~/.gemini/config/hooks.json` 与 `drift_guard.py`。
+- **项目接入 L2 实验门禁**：为 RL、调参、架构攻坚或长周期迭代项目配置 `.agents/DRIFT_GUARD.json` 与 `scripts/experiment_gate.py`。
+- **原理解释与复盘**：当用户询问“这套门禁当初为什么这么设计、怎么改阈值、触发后为什么拦我、为什么不能直接从 Hook 拉起子 Agent”时，读取 `references/design-rationale.md` 与 `references/schema-and-contracts.md` 准确作答。
+
+## 2. 三层纵深架构速览
+
+| 层级 | 组件 | 职责 | 触发与解锁 |
+| :--- | :--- | :--- | :--- |
+| **L1 · 全局 Hook 引擎** | `scripts/drift_guard.py` → `~/.gemini/config/hooks/drift_guard.py` | 监听 `PostToolUse` / `PreInvocation` / `PreToolUse`，跨项目零侵入追踪锚点失忆、上下文水位、单文件连续“改-跑”循环与 L2 锁文件 | 软提醒走 `PreInvocation` 注入；硬拦截走 `PreToolUse` `deny`；`PostToolUse` 真实观测到 `read_file` 或 `invoke_subagent` 后自动清零解锁 |
+| **L2 · 项目级实验门禁** | `.agents/DRIFT_GUARD.json` + `scripts/experiment_gate.py` | 记录每轮实验主指标与耦合护栏至 `experiments/ledger.jsonl`；连续平台期或护栏违约时自动写 `.agents/.gate_lock.json` 与 L1 联动 | 仅锁定陷入平台期的旧脚本，不锁新架构文件；通过 L3 零上下文审查或删除锁条目解锁 |
+| **L3 · 零上下文对抗审查** | 复用只读 `research` Subagent（同 `subagent-ops` `MODE_B_REVIEW`） | 打破主会话 150k+ token 下的连贯叙事惯性与自我增强偏置，独立对照总纲与最近实验账本输出二元 `PASS/FAIL` | 仅在触发重熔断/L2 锁时按需派发，平时零额外开销 |
+
+## 3. 标准操作流（SOP）
+
+### 3.1 安装 / 升级 / 卸载 / 巡检 L1 全局 Hook
+
+在任意支持 Antigravity Hooks（`~/.gemini/config/hooks.json`）的机器上运行：
+
+```powershell
+# 1. 先跑全套单测验活
+python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\test_drift_guard.py"
+
+# 2. 幂等安装（自动备份原 hooks.json，复制 drift_guard.py 并安全合并配置）
+python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\install_hooks.py" install
+
+# 3. 查看当前安装与配置状态
+python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\install_hooks.py" status
+
+# 4. 无痕卸载（仅移除 anti-drift-harness 段与副本脚本，保留其他 Hook）
+python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\install_hooks.py" uninstall
+```
+
+> 默认不污染任何业务仓库：L1 运行态状态文件统一存放在 `~/.gemini/config/drift_guard_state/`。
+
+### 3.2 为具体项目接入 L2 实验账本门禁
+
+1. 复制 `templates/DRIFT_GUARD.example.json` 至目标项目的 `.agents/DRIFT_GUARD.json`，按项目实际路径填好 `anchor_docs`（总纲与方法论文档）和自定义阈值。
+2. 如项目涉及 RL/调参/迭代实验，将 `scripts/experiment_gate.py` 拷入项目 `scripts/`，在评测脚本末尾调用：
+   ```python
+   from experiment_gate import record_and_check_gate
+   record_and_check_gate(
+       workspace_root=".",
+       route="m3_heuristic",
+       script_path="scratch/stage_m3.py",
+       primary_metric=14.9,
+       guardrails={"survival": 90.0, "latency_ms": 172.0},
+       guardrail_rules={"survival": (">=", 75.0), "latency_ms": ("<=", 50.0)},
+   )
+   ```
+3. 若连续 `2` 轮同路线相对历史最高主指标增量 `< 2.0` 或任一护栏违约，脚本自动写入 `.agents/.gate_lock.json` 并以 `exit 2` 退出；L1 Hook 随即物理阻断对该脚本的后续 `edit_file`。
+
+### 3.3 触发拦截后的标准处置（严禁绕过）
+
+- **命中“打地鼠熔断”**：执行 `read_file` 读取 `reason` 列出的任一锚点文档，对照总纲红线判断是否应停手切架构；`read_file` 完成后 L1 自动清零计数放行。
+- **命中“L2 平台期硬锁”**：严禁直接删锁继续微调。必须先派发只读 `research` 子代理，仅传入 `anchor_docs` + `ledger.jsonl` 最近 5 条 + 当前脚本 diff，做零上下文对抗审查；收到审查结论后（`PostToolUse` 观测到 `invoke_subagent` 或按审查结果切新脚本），再推进下一步。
+
+## 4. 深入参考
+
+- 设计动机、真实事故复盘与文献依据：[references/design-rationale.md](references/design-rationale.md)
+- 配置文件 Schema、状态机与 Hook 契约：[references/schema-and-contracts.md](references/schema-and-contracts.md)

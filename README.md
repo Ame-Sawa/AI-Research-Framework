@@ -2,7 +2,7 @@
 
 面向个人科研、文献沉淀与工程落地的跨设备全局 Agent Skills 套件（适配 **Codex**、**Antigravity** 与 **OpenCode** 桌面端 / CLI）。
 
-本仓库将四套正交技能整合为从**原始资料解析 → 联邦知识库编译 → 规格驱动工程设计 → 多智能体并行交付**的完整闭环，用于在多台设备之间统一分发与同步工作流规范。
+本仓库将五套正交技能整合为从**原始资料解析 → 联邦知识库编译 → 规格驱动工程设计 → 多智能体并行交付 + 运行时防漂移护栏**的完整闭环，用于在多台设备之间统一分发与同步工作流规范。
 
 ---
 
@@ -15,6 +15,8 @@ flowchart LR
     C -->|"3. 对齐 baseline & 核验原文"| D["kb-engineering<br/>可执行 specs/ 规格书"]
     D -->|"4. 契约冻结 & Worktree 并行"| E["subagent-ops<br/>多智能体开发 · 审查 · 合并"]
     E -.->|"工程踩坑 & 决策反哺"| C
+    F["anti-drift-harness<br/>L1 Hook 熔断 · L2 实验平台期锁 · L3 零上下文审查"] -.->|"运行时防漂移护栏"| D
+    F -.->|"阻断超长会话失忆与打地鼠"| E
 ```
 
 | 层级 | 技能 | 核心职责 | 触发时机 |
@@ -23,6 +25,7 @@ flowchart LR
 | **知识底座层** | [`knowledge-base`](skills/knowledge-base/SKILL.md) | 跨领域联邦知识库全生命周期管理（`KB_HUB.md`、Pre-Ingest 门禁、Tier 0/1 懒解析、`wiki/` 专题编译、`rg` / `qmd` 检索、`lint_kb.py` 巡检） | 初始化知识库、批量迁入文献、懒解析编译、跨学科查资料与一致性巡检 |
 | **工程消费层** | [`kb-engineering`](skills/kb-engineering/SKILL.md) | 叠加在 `knowledge-base` 之上：对齐 `baseline/` 约束、强制回查 `raw/docs/` 原文核验精确规格、先出 `specs/` 规格书再编码并反哺 `wiki/` | 技术选型、架构设计、模块开发、协议/公式边界核对与排障 |
 | **协作交付层** | [`subagent-ops`](skills/subagent-ops/SKILL.md) | 跨 Codex、Antigravity 与 OpenCode 共享的多智能体工程流水线：`.agent-ops/` 唯一事实源、原子锁、`git worktree` / OpenCode 原生 Worktree 隔离开发、零上下文对抗审查与串行合并 | 初始化协作目录、拆解并行任务、冻结接口契约、多智能体并行开发与审查合并 |
+| **防漂移护栏层** | [`anti-drift-harness`](skills/anti-drift-harness/SKILL.md) | 面向超长会话与算法/工程迭代的三层防漂移门禁：全局 L1 Hook（锚点防失忆脉冲、Context Rot 水位预警、打地鼠循环熔断）、项目级 L2 实验账本平台期锁与 L3 零上下文审查闭环 | 新机器一键部署/卸载/巡检防漂移 Hook、为长周期实验项目接入平台期门禁、复盘框架设计与边界 |
 
 ---
 
@@ -46,15 +49,20 @@ AI-Research-Framework/
     │   └── scripts/lint_kb.py                  # 知识库结构与状态机巡检脚本
     ├── kb-engineering/                         # 工程消费端与 Spec-First 闭环
     │   └── SKILL.md
-    └── subagent-ops/                           # 多智能体协作与 Worktree 流水线
-        └── SKILL.md
+    ├── subagent-ops/                           # 多智能体协作与 Worktree 流水线
+    │   └── SKILL.md
+    └── anti-drift-harness/                     # 三层自动化防漂移门禁（L1 Hook + L2 实验锁）
+        ├── SKILL.md
+        ├── references/                         # 设计复盘、文献依据与 Schema 契约
+        ├── scripts/                            # drift_guard.py / experiment_gate.py / install_hooks.py / 单测
+        └── templates/DRIFT_GUARD.example.json
 ```
 
 ---
 
 ## 快速安装与跨设备同步
 
-安装脚本默认将 `skills/` 下的 4 个技能同步至 `~/.codex/skills/`，**仅覆盖更新本仓库包含的技能目录**，不会影响目标目录中已有的其他自定义技能。
+安装脚本默认将 `skills/` 下的 5 个技能同步至 `~/.codex/skills/`，**仅覆盖更新本仓库包含的技能目录**，不会影响目标目录中已有的其他自定义技能。
 
 ### Windows (PowerShell)
 
@@ -108,7 +116,7 @@ git pull
 | :--- | :--- | :--- | :--- |
 | **ripgrep (`rg`)** | `knowledge-base` / `kb-engineering` | 知识库高频精准检索（替代裸 `git grep`） | Windows: `winget install --id BurntSushi.ripgrep.MSVC --exact`<br>macOS: `brew install ripgrep` |
 | **MinerU CLI (`mineru`)** | `mineru` / `knowledge-base` | 本地或远程 PDF/OCR/多格式文档解析 | 按 MinerU 官方文档安装并确认 `mineru --version` 可用 |
-| **Python 3** | `knowledge-base` / `mineru` | 运行 `lint_kb.py` 巡检脚本与 Colab 辅助脚本 | Python 3.10+ |
+| **Python 3** | `knowledge-base` / `mineru` / `anti-drift-harness` | 运行 `lint_kb.py` 巡检、Colab 辅助脚本与防漂移 Hook/门禁脚本 | Python 3.10+ |
 | **Git** | `subagent-ops` | `git worktree` 隔离开发与串行合并门禁 | Git 2.30+ |
 | **`@tobilu/qmd`（可选）** | `knowledge-base` | 单库文献破百篇时提供本地语义 + BM25 混合检索 | 仅在知识库扩容时按需接入 |
 
@@ -137,7 +145,7 @@ git pull
 
 ```powershell
 # 示例（Windows PowerShell）
-foreach ($s in @("knowledge-base", "kb-engineering", "mineru", "subagent-ops")) {
+foreach ($s in @("knowledge-base", "kb-engineering", "mineru", "subagent-ops", "anti-drift-harness")) {
     Remove-Item -Recurse -Force ".\skills\$s"
     Copy-Item -Recurse -Force "$env:USERPROFILE\.codex\skills\$s" ".\skills\$s"
 }
