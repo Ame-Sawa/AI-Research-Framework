@@ -226,7 +226,7 @@ PY
 | 拓扑代号 | 协作机制 | 推荐模型 / 思考深度 | 工具调用硬上限 |
 | --- | --- | --- | --- |
 | `MODE_A_EXPLORE` | 主控串行写代码，派生只读侦察子智能体查调用链、日志或 `docs/kb/` 文献 | 轻量高速档 / Low | 8–12 次 |
-| `MODE_B_REVIEW` | 编码自检全绿后，拉起零前置历史的独立会话仅对照契约审计 `git diff` | 旗舰高推理档 / High | 15–20 次 |
+| `MODE_B_REVIEW` | 编码自检全绿后，拉起零前置历史的独立会话仅对照契约审计 `git diff` | 高推理档 / High | 15–20 次 |
 | `MODE_C_WORKTREE` | Commit 0 冻结接口后，2–4 个编码 Worker 在各自 `git worktree` 正交实现 | 主力编码档 / Medium | 30–40 次 |
 | `MODE_D_RACE` | 疑难 Bug 同时派生 3–5 个沙盒实例各验唯一排障假设，首个最小复现者胜出并终止其余 | 主力/高推理档 / Medium-High | 15–25 次 |
 
@@ -282,7 +282,7 @@ PY
 - **Gate 1（静态契约与文件越界守卫） & Gate 2（秒级定向单测）**：
   在对应 Worktree 运行 `.agent-ops/verify-gate.sh <TASK_ID> <BASE_BRANCH>`（Windows / OpenCode 无 Bash 环境运行 `python .agent-ops/verify-gate.py <TASK_ID> <BASE_BRANCH>`），全绿后将账本状态置为 `REVIEWING`。
 - **Gate 3（零上下文对抗性审查 — 优先跨端交叉互审）**：
-  - **会话隔离**：优先由另一款客户端审查（Codex / Antigravity / OpenCode 交叉互审；单端运行时必须开启零前置对话历史的全新独立会话，在 OpenCode 中可直接派生零前置上下文的只读 `subagent` 执行）。
+  - **会话隔离**：优先由另一款客户端审查（Codex / Antigravity / OpenCode 交叉互审；单端运行时必须开启零前置对话历史的全新独立会话）。
   - **唯一输入**：仅读取 `.agent-ops/ARCHITECTURE_CONTRACT.md` 与 `git diff <BASE_BRANCH>...agent/<TASK_ID>`（必要时只读切片查阅上下文，严禁改代码）。
   - **五大重点猎杀项**（明确跳过纯个人代码风格吹毛求疵 `skip style`）：
     1. **契约与边界违约**：越权改动非所属模块、破坏公开接口签名或状态机确定性。

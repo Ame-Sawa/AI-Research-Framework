@@ -28,11 +28,49 @@ from pathlib import Path
 from typing import Any, Callable
 
 DEFAULT_ANCHORS = ("AGENTS.md", "docs/architecture/master_plan.md", ".agents/master_plan.md")
+DEFAULT_FALLBACK_MODEL = "gemini-4-neon-medium"
 DEFAULT_RELAY_CFG = {
     "max_relays": 5,
-    "model": "pro",
+    "model": "inherit",
     "handoff_file": ".agents/HANDOFF.md",
+    "audit_every_n_relays": 0,
+    "audit_on_smoke_only_streak": 0,
+    "audit_macro_window": 0,
+    "audit_macro_metric": "",
+    "audit_macro_higher_is_better": False,
+    "audit_macro_min_gain": 0.35,
+    "audit_macro_after_ts": "",
 }
+
+
+def _detect_current_model(conv_id: str, env_map: dict[str, str]) -> str | None:
+    if not conv_id or conv_id == "unknown" or ".." in conv_id:
+        return None
+    roots: list[Path] = []
+    override = env_map.get("ANTIGRAVITY_SIDECAR_APP_DATA_DIR", "").strip()
+    if override:
+        roots.append(Path(override))
+    roots.append(Path.home() / ".gemini" / "antigravity")
+    for root in roots:
+        tpath = root / "brain" / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+        if not tpath.is_file():
+            continue
+        try:
+            lines = tpath.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for raw in reversed(lines):
+            if '"PLANNER_RESPONSE"' not in raw:
+                continue
+            try:
+                obj = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if obj.get("type") == "PLANNER_RESPONSE":
+                m = str(obj.get("model") or "").strip()
+                if m:
+                    return m
+    return None
 
 
 def _utc_now() -> str:
@@ -58,6 +96,53 @@ def _load_project_settings(ws: Path) -> tuple[list[str], dict[str, Any]]:
     if isinstance(cfg.get("relay"), dict):
         relay_cfg.update(cfg["relay"])
     return [str(a).replace("\\", "/") for a in anchors], relay_cfg
+
+
+def _audit_reasons(ws: Path, cfg: dict[str, Any], generation: int) -> list[str]:
+    reasons = []
+    interval = int(cfg["audit_every_n_relays"])
+    if interval > 0 and generation % interval == 0:
+        reasons.append(f"periodic: relay #{generation} (interval {interval})")
+    streak = int(cfg["audit_on_smoke_only_streak"])
+    window = int(cfg["audit_macro_window"])
+    metric = cfg["audit_macro_metric"]
+    if streak <= 0 and (window <= 0 or not metric):
+        return reasons
+
+    after_ts = str(cfg.get("audit_macro_after_ts") or "").strip()
+    rows = []
+    try:
+        with (ws / "experiments" / "ledger.jsonl").open(encoding="utf-8-sig", errors="replace") as ledger:
+            for line in ledger:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(row, dict):
+                    if after_ts and str(row.get("ts") or "") < after_ts:
+                        continue
+                    rows.append(row)
+    except FileNotFoundError:
+        return reasons
+    if streak > 0 and len(rows) >= streak and all(row.get("tier") == "smoke" for row in rows[-streak:]):
+        reasons.append(f"smoke-only: last {streak} ledger entries are smoke runs")
+    if window > 0 and metric:
+        values = []
+        for row in rows:
+            if row.get("tier", "gate") not in ("ceiling", "gate"):
+                continue
+            guardrails = row.get("guardrails") or {}
+            value = guardrails.get(metric, row.get("primary") if metric == "primary" else None)
+            if isinstance(value, (int, float)):
+                values.append(value)
+        if len(values) > window:
+            higher = cfg["audit_macro_higher_is_better"]
+            best = max if higher else min
+            gain = (1 if higher else -1) * (best(values[-window:]) - best(values[:-window]))
+            minimum = float(cfg["audit_macro_min_gain"])
+            if gain < minimum:
+                reasons.append(f"macro-stall: {metric} gain {gain:.4g} < {minimum:.4g} over {window} runs")
+    return reasons
 
 
 def _default_http_post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: float = 10.0) -> dict[str, Any]:
@@ -137,7 +222,12 @@ def trigger_relay(
     anchors, relay_cfg = _load_project_settings(ws)
 
     cap = int(max_relays if max_relays is not None else relay_cfg["max_relays"])
-    chosen_model = str(model if model is not None else relay_cfg["model"])
+    from_cid = env_map.get("ANTIGRAVITY_CONVERSATION_ID", "unknown")
+    raw_model = str(model if model is not None else relay_cfg["model"]).strip()
+    if raw_model.lower() in ("", "inherit", "auto"):
+        chosen_model = _detect_current_model(from_cid, env_map) or DEFAULT_FALLBACK_MODEL
+    else:
+        chosen_model = raw_model
     handoff_rel = str(handoff_relpath or relay_cfg["handoff_file"]).replace("\\", "/")
     handoff_path = ws / handoff_rel
 
@@ -145,7 +235,7 @@ def trigger_relay(
 
     # Guardrail 1: Hand-off document must exist and be non-empty
     if not handoff_path.is_file() or not handoff_path.read_text(encoding="utf-8", errors="replace").strip():
-        return 2, {"error": f"交接单不存在或为空：{handoff_rel}。请先落盘阶段结论与下一步动作后再接力。"}
+        return 2, {"audit_mode": False, "error": f"交接单不存在或为空：{handoff_rel}。请先落盘阶段结论与下一步动作后再接力。"}
 
     # Guardrail 2: Block relay when L2 plateau lock is active (unless --force)
     lock_data = _read_json(ws / ".agents" / ".gate_lock.json")
@@ -153,6 +243,7 @@ def trigger_relay(
     if isinstance(active_locks, dict) and active_locks and not force:
         locked_keys = ", ".join(active_locks.keys())
         return 3, {
+            "audit_mode": False,
             "error": (
                 f"检测到未解除的 L2 平台期硬锁（{locked_keys}），禁止自动接力续跑。"
                 "请先完成零上下文审查或由用户确认切换新路线后再接力（或显式使用 --force）。"
@@ -168,6 +259,7 @@ def trigger_relay(
 
     if relay_count >= cap and not force:
         return 4, {
+            "audit_mode": False,
             "error": (
                 f"已达到最大连续自动接力上限（{relay_count}/{cap}，chain={chain_id}）。"
                 "为防失控空转，已强制停机等待人工复核；确认无误后可用 `--reset` 重置接力计数。"
@@ -175,7 +267,6 @@ def trigger_relay(
         }
 
     next_gen = relay_count + 1
-    from_cid = env_map.get("ANTIGRAVITY_CONVERSATION_ID", "unknown")
     project_id = env_map.get("ANTIGRAVITY_PROJECT_ID", "")
     ls_addr = env_map.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
     csrf = env_map.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
@@ -183,6 +274,9 @@ def trigger_relay(
     topic = (title or "").strip() or _extract_readable_topic(handoff_path) or "任务接力"
     full_title = f"[接力 #{next_gen}] {ws.name} · {topic}"
     anchor_text = ", ".join(anchors) if anchors else "项目总纲（如 AGENTS.md）"
+    audit_reasons = _audit_reasons(ws, relay_cfg, next_gen)
+    audit_result: dict[str, Any] = {"audit_mode": bool(audit_reasons)}
+    tags = ["anti-drift-relay", f"chain-{chain_id}"]
     prompt_text = (
         f"[Relay #{next_gen}/{cap} | chain={chain_id}] 接力自上一会话 `{from_cid}`。\n"
         f"请先使用 `read_file` 读取：\n"
@@ -190,21 +284,38 @@ def trigger_relay(
         f"2. 交接单：`{handoff_rel}`\n\n"
         f"严格核对硬红线与已证伪路线后，直接执行交接单中的「下一步精确动作」。"
     )
+    if audit_reasons:
+        audit_result["audit_reasons"] = audit_reasons
+        full_title = f"[战略审计 #{next_gen}] {ws.name} · {topic}"
+        tags.append("anti-drift-audit")
+        reason_list = "\n".join(f"- {reason}" for reason in audit_reasons)
+        prompt_text = (
+            f"[Strategic Audit Mode #{next_gen}/{cap} | chain={chain_id}] 这是全新的零上下文会话。\n"
+            f"DO NOT blindly execute the previous HANDOFF.md micro-patch next-action list. "
+            f"不要先读取或照做旧交接单 `{handoff_rel}` 的微补丁清单。\n"
+            f"只读取锚点文档（{anchor_text}）、`experiments/ledger.jsonl` 的最后 15 行和 "
+            f"`.agents/PARALLEL_BOARD.json`。\n"
+            f"列出并核对审计触发原因：\n{reason_list}\n"
+            f"在写任何补丁或恢复工作前，先做零上下文架构诊断与非物理妥协反拷问："
+            f"区分物理／业务硬约束和为迁就当前实现而做的临时截断，"
+            f"判断应运行解耦诊断探针还是切换范式，并说明依据。"
+        )
 
     body: dict[str, Any] = {
         "title": full_title,
         "model": chosen_model,
-        "tags": ["anti-drift-relay", f"chain-{chain_id}"],
+        "tags": tags,
         "prompt": [{"text": prompt_text}],
     }
     if project_id:
         body["projectId"] = project_id
 
     if dry_run:
-        return 0, {"dry_run": True, "next_generation": next_gen, "max_relays": cap, "request": body}
+        return 0, {"dry_run": True, "next_generation": next_gen, "max_relays": cap, "request": body, **audit_result}
 
     if not ls_addr or not csrf:
         return 5, {
+            **audit_result,
             "error": (
                 "缺少 Antigravity 本地服务环境变量（ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN），"
                 "无法调用 CreateConversation。请在 Antigravity 会话内执行，或改用手动 /compact。"
@@ -221,7 +332,7 @@ def trigger_relay(
     try:
         resp = poster(url, headers, body)
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        return 6, {"error": f"调用 CreateConversation 失败：{exc}"}
+        return 6, {"error": f"调用 CreateConversation 失败：{exc}", **audit_result}
 
     conv = resp.get("conversation") if isinstance(resp, dict) else None
     new_cid = str(conv.get("id") or conv.get("conversationId") or "unknown") if isinstance(conv, dict) else "unknown"
@@ -248,11 +359,13 @@ def trigger_relay(
 
     return 0, {
         "ok": True,
+        **audit_result,
         "generation": next_gen,
         "max_relays": cap,
         "chain_id": chain_id,
         "new_conversation_id": new_cid,
         "title": full_title,
+        "model": chosen_model,
         "handoff_file": handoff_rel,
     }
 
@@ -271,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Spawn a clean 0-token relay conversation via Antigravity ConversationService.")
     parser.add_argument("--workspace", default=".", help="Workspace root directory")
     parser.add_argument("--title", default=None, help="Base title for the new relay conversation")
-    parser.add_argument("--model", default=None, help="Model alias or ID (default from DRIFT_GUARD.json or 'pro')")
+    parser.add_argument("--model", default=None, help="Model ID or alias (default: 'inherit' from current session, fallback gemini-4-neon-medium)")
     parser.add_argument("--max-relays", type=int, default=None, help="Override max_relays generation cap")
     parser.add_argument("--handoff", default=None, help="Handoff markdown path relative to workspace")
     parser.add_argument("--summary", default=None, help="Optional: write current stage summary into handoff file")

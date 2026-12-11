@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 EDIT_TOOLS = ("edit_file", "write_file", "replace_file_content",
@@ -22,6 +23,9 @@ DEFAULTS = {
         "context_tokens_warn": 120000,
         "context_tokens_critical": 220000,
         "max_patch_cycles_without_anchor": 4,
+        "max_cross_relay_patch_cycles": 8,
+        "slow_run_warn_seconds": 300,
+        "slow_run_warn_streak": 2,
     },
     "watched_extensions": (".py", ".cs", ".ts", ".tsx", ".cpp", ".hlsl"),
     "ignore_path_prefixes": (".agents/", "docs/", "tests/"),
@@ -33,6 +37,7 @@ STATE_DEFAULTS = {
     "last_warn_step": -999,
     "last_critical_warn_ts": 0.0,
     "last_critical_warn_step": -999,
+    "last_slow_run_warn_key": "",
     "total_steps": 0,
 }
 
@@ -144,13 +149,81 @@ def injected(message):
     return {"injectSteps": [{"systemMessage": {"systemMessage": message}}]}
 
 
-def invocation(state, thresholds, anchors, tokens, now):
+def relay_context(workspace, cid, config):
+    relay_state = read_object(workspace / ".agents" / ".relay_state.json")
+    history = relay_state.get("history")
+    is_relay = isinstance(history, list) and any(
+        isinstance(item, dict) and item.get("to_cid") == cid for item in history
+    )
+    relay_count = int(relay_state.get("relay_count", 0) or 0)
+    relay_cfg = config.get("relay") if isinstance(config.get("relay"), dict) else {}
+    max_relays = int(relay_cfg.get("max_relays") or relay_state.get("max_relays") or 5)
+    return is_relay, relay_count, max_relays
+
+
+def slow_run_streak(workspace, thresholds, now):
+    min_secs = int(thresholds.get("slow_run_warn_seconds", 300) or 0)
+    streak = int(thresholds.get("slow_run_warn_streak", 2) or 0)
+    if min_secs <= 0 or streak <= 0:
+        return None
+    board = read_object(workspace / ".agents" / "PARALLEL_BOARD.json")
+    raw_runs = board.get("runs") if isinstance(board, dict) else None
+    if isinstance(raw_runs, dict):
+        items = list(raw_runs.values())
+    elif isinstance(raw_runs, list):
+        items = raw_runs
+    else:
+        return None
+    finished = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("status") != "DONE":
+            continue
+        start_s, end_s = item.get("started_at"), item.get("finished_at")
+        if not isinstance(start_s, str) or not isinstance(end_s, str):
+            continue
+        try:
+            t0 = datetime.fromisoformat(start_s.replace("Z", "+00:00")).timestamp()
+            t1 = datetime.fromisoformat(end_s.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if t1 >= t0:
+            finished.append((t1, t1 - t0, str(item.get("run_id") or "")))
+    if len(finished) < streak:
+        return None
+    finished.sort(key=lambda row: row[0])
+    tail = finished[-streak:]
+    if abs(now - tail[-1][0]) > 3600:
+        return None
+    if not all(dur >= min_secs for _, dur, _ in tail):
+        return None
+    key = "|".join(f"{rid}:{int(end_ts)}" for end_ts, _, rid in tail)
+    summary = ", ".join(f"{rid}({dur / 60:.1f}m)" for _, dur, rid in tail)
+    return key, summary, min_secs
+
+
+def invocation(state, thresholds, anchors, tokens, now, relay_info=None, slow_info=None):
     steps = state["total_steps"]
     if tokens >= thresholds["context_tokens_critical"]:
         if (now - state["last_critical_warn_ts"] >= 180
                 or steps - state["last_critical_warn_step"] >= 5):
             state["last_critical_warn_ts"] = now
             state["last_critical_warn_step"] = steps
+            is_relay, relay_count, max_relays = relay_info or (False, 0, 5)
+            if is_relay and relay_count >= max_relays:
+                return injected(
+                    f"上下文已达 {tokens:,} tokens（进入 Context Rot 高危区），"
+                    f"且当前接力链已达最大连续上限（{relay_count}/{max_relays}）。"
+                    "请先将阶段结论、已证伪路线与下一步精确动作写入 `.agents/HANDOFF.md` 后直接停机汇报，"
+                    "等待用户复核或运行 `relay_handoff.py --reset` 开启新链（切勿继续硬拖或盲目 --force）。"
+                )
+            if is_relay:
+                return injected(
+                    f"上下文已达 {tokens:,} tokens（进入 Context Rot 高危区）。"
+                    f"当前会话处于自动接力链中（{relay_count}/{max_relays}），即使中途有用户插话，"
+                    "也请在本步收尾后立即将阶段结论、已证伪路线与下一步动作写入 `.agents/HANDOFF.md`，"
+                    "并直接运行 `~/.codex/skills/anti-drift-harness/scripts/relay_handoff.py --title \"<简短中文主题>\"` "
+                    "自动开启下一代 0-token 接力会话后结束本会话（不要停下来让用户手动 /compact）。"
+                )
             return injected(
                 f"上下文已达 {tokens:,} tokens（进入 Context Rot 高危区）。"
                 "若为无人值守长任务：请先将阶段结论、已证伪路线与下一步动作写入 `.agents/HANDOFF.md`，"
@@ -166,10 +239,45 @@ def invocation(state, thresholds, anchors, tokens, now):
                 f"锚点文档：{anchors}。\n"
                 "请使用 read_file 回读锚点，并核对当前路线与约束。"
             )
+    if slow_info is not None:
+        key, summary, min_secs = slow_info
+        if key and state.get("last_slow_run_warn_key") != key:
+            state["last_slow_run_warn_key"] = key
+            return injected(
+                f"连续 {thresholds.get('slow_run_warn_streak', 2)} 轮实验耗时 >{min_secs // 60}m（{summary}）。"
+                "放量前先用 15s 拆分确认是物理必要算力（放行/优先上 Colab）还是 CPU/缓存空转（满足回本公式则先修再跑）。"
+            )
     return {}
 
 
-def pre_tool(state, config, locks, target, root, windows, anchors):
+def watched_edit(target, config, windows):
+    extensions = config["watched_extensions"]
+    if windows:
+        extensions = [extension.casefold() for extension in extensions]
+    prefixes = [normalize_path(prefix, windows) for prefix in config["ignore_path_prefixes"]]
+    return bool(target) and posixpath.splitext(target)[1] in extensions and not any(
+        is_within(target, prefix) for prefix in prefixes
+    )
+
+
+def update_cycles(cycles, name, key):
+    if name == "run_command":
+        changed = False
+        for cycle in cycles.values():
+            if cycle["pending_run"]:
+                cycle["runs_after_edit"] += 1
+                cycle["pending_run"] = False
+                changed = True
+        return changed
+    if name in EDIT_TOOLS and key:
+        cycle = cycles.setdefault(key, {"edits": 0, "runs_after_edit": 0, "pending_run": False})
+        cycle["edits"] += 1
+        cycle["pending_run"] = True
+        return True
+    return False
+
+
+def pre_tool(state, basename_cycles, config, locks, target, root, windows, anchors):
     reviewed = state["reviewed_lock_keys"] if config["lock_unlock_mode"] != "manual_only" else {}
     for key, lock in locks.items():
         normalized = relative_path(key, root, root, windows)
@@ -184,6 +292,14 @@ def pre_tool(state, config, locks, target, root, windows, anchors):
                     "若审查后决定切换路线，请清理对应锁条目。"
                 ),
             }
+    basename = posixpath.basename(target)
+    limit = config["thresholds"]["max_cross_relay_patch_cycles"]
+    if limit > 0 and watched_edit(target, config, windows) and basename_cycles.get(basename, {}).get("runs_after_edit", 0) >= limit:
+        return {
+            "decision": "deny",
+            "reason": f"{basename} 已达到跨接力编辑并运行的上限。"
+                      '请派发只读 invoke_subagent(TypeName="research") 做零上下文对抗审查。',
+        }
     if state["patch_cycles"].get(target, {}).get("runs_after_edit", 0) >= (
         config["thresholds"]["max_patch_cycles_without_anchor"]
     ):
@@ -195,35 +311,18 @@ def pre_tool(state, config, locks, target, root, windows, anchors):
     return fallback("PreToolUse")
 
 
-def post_tool(state, config, name, target, anchor_paths, locks, now, windows):
+def post_tool(state, config, name, target, anchor_paths, locks, now, research_review, edit_key):
     if name == "read_file" and target in anchor_paths:
         state.update(steps_since_anchor=0, patch_cycles={}, last_anchor_read_ts=now)
     elif name == "invoke_subagent":
         state["steps_since_anchor"] = 0
-        if config["lock_unlock_mode"] != "manual_only":
+        if research_review and config["lock_unlock_mode"] != "manual_only":
             state["reviewed_lock_keys"].update({key: lock["locked_at"] for key, lock in locks.items()})
             state["subagent_reviewed_at"] = now
     elif name in EDIT_TOOLS or name == "run_command":
         state["steps_since_anchor"] += 1
         state["total_steps"] += 1
-        if name == "run_command":
-            for cycle in state["patch_cycles"].values():
-                if cycle["pending_run"]:
-                    cycle["runs_after_edit"] += 1
-                    cycle["pending_run"] = False
-        elif target:
-            extensions = config["watched_extensions"]
-            if windows:
-                extensions = [extension.casefold() for extension in extensions]
-            prefixes = [normalize_path(prefix, windows) for prefix in config["ignore_path_prefixes"]]
-            if posixpath.splitext(target)[1] in extensions and not any(
-                is_within(target, prefix) for prefix in prefixes
-            ):
-                cycle = state["patch_cycles"].setdefault(
-                    target, {"edits": 0, "runs_after_edit": 0, "pending_run": False}
-                )
-                cycle["edits"] += 1
-                cycle["pending_run"] = True
+        update_cycles(state["patch_cycles"], name, edit_key)
     else:
         return False
     return True
@@ -260,6 +359,9 @@ def run_hook(payload, *, state_root=None, brain_root=None, now=None, event_hint=
                           or "~/.gemini/config/drift_guard_state").expanduser()
         workspace_key = hashlib.sha256(root.encode("utf-8")).hexdigest()[:24]
         state_path = state_root / f"{workspace_key}-{cid}.json"
+        workspace_state_path = state_root / f"{workspace_key}-workspace.json"
+        if state_path == workspace_state_path or (windows and cid.casefold() == "workspace"):
+            state_path = state_root / "sessions" / state_path.name
         saved = read_object(state_path)
         state = STATE_DEFAULTS | {"patch_cycles": {}, "reviewed_lock_keys": {}} | saved
         state["total_steps"] = saved.get("total_steps", state["steps_since_anchor"])
@@ -267,20 +369,32 @@ def run_hook(payload, *, state_root=None, brain_root=None, now=None, event_hint=
         if event == "PreInvocation":
             brain_root = Path(brain_root or os.getenv("DRIFT_GUARD_BRAIN_ROOT")
                               or "~/.gemini/antigravity/brain").expanduser()
-            result = invocation(state, config["thresholds"], anchors, context_tokens(brain_root, cid), now)
+            relay_info = relay_context(workspace, cid, config)
+            slow_info = slow_run_streak(workspace, config["thresholds"], now)
+            result = invocation(state, config["thresholds"], anchors, context_tokens(brain_root, cid), now, relay_info, slow_info)
             if result:
                 save_state(state_path, state)
             return result
 
         target = tool_path(tool, root, cwd, windows) if name in (*EDIT_TOOLS, "read_file") else None
-        locks = {}
         if event == "PreToolUse" and not target:
             return fallback(event)
-        if event == "PreToolUse" or (name == "invoke_subagent" and config["lock_unlock_mode"] != "manual_only"):
+        research_review = name == "invoke_subagent" and str(tool.get("args", {}).get("TypeName", "")).casefold() == "research"
+        locks = {}
+        if event == "PreToolUse" or (research_review and config["lock_unlock_mode"] != "manual_only"):
             locks = read_object(workspace / ".agents" / ".gate_lock.json").get("locks", {})
+        workspace_state = {"basename_cycles": {}} | read_object(workspace_state_path)
+        basename_cycles = workspace_state["basename_cycles"]
         if event == "PreToolUse":
-            return pre_tool(state, config, locks, target, root, windows, anchors)
-        if post_tool(state, config, name, target, anchor_paths, locks, now, windows):
+            return pre_tool(state, basename_cycles, config, locks, target, root, windows, anchors)
+        edit_key = target if name in EDIT_TOOLS and watched_edit(target, config, windows) else None
+        basename = posixpath.basename(edit_key) if edit_key else None
+        if research_review and basename_cycles:
+            basename_cycles.clear()
+            save_state(workspace_state_path, workspace_state)
+        elif config["thresholds"]["max_cross_relay_patch_cycles"] > 0 and update_cycles(basename_cycles, name, basename):
+            save_state(workspace_state_path, workspace_state)
+        if post_tool(state, config, name, target, anchor_paths, locks, now, research_review, edit_key):
             save_state(state_path, state)
         return {}
     except Exception:

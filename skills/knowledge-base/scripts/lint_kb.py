@@ -196,12 +196,17 @@ def lint_subkb(kb_root: Path) -> tuple[list[str], list[str], dict[str, int]]:
                     rel = rdf.relative_to(kb_root).as_posix()
                     errors.append(f"broken local image asset in {rel}: {target}")
 
-    # 4. Check raw/originals against catalog.md (ignoring placeholder README.md)
+    # 4. Check raw/originals against catalog.md (ignoring placeholder README.md & Syncthing metadata)
     raw_orig_dir = kb_root / "raw" / "originals"
+    sync_meta_dirs = {".stfolder", ".stversions"}
     orig_files = sorted(
         p.relative_to(raw_orig_dir).as_posix()
         for p in raw_orig_dir.rglob("*")
-        if p.is_file() and p.relative_to(raw_orig_dir).as_posix().lower() != "readme.md"
+        if p.is_file()
+        and p.relative_to(raw_orig_dir).as_posix().lower() != "readme.md"
+        and not (set(p.relative_to(raw_orig_dir).parts) & sync_meta_dirs)
+        and p.name != ".stignore"
+        and not p.name.startswith("~syncthing~")
     )
     stats["raw_originals"] = len(orig_files)
 

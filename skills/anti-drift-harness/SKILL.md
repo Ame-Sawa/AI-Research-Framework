@@ -12,6 +12,9 @@ description: 面向超长会话与算法/工程迭代的自动化防漂移门禁
 - **新机器部署 / 本机升级 / 卸载 / 巡检**：通过 `scripts/install_hooks.py` 幂等管理 `~/.gemini/config/hooks.json` 与 `drift_guard.py`。
 - **项目接入 L2 实验门禁**：为 RL、调参、架构攻坚或长周期迭代项目配置 `.agents/DRIFT_GUARD.json` 与 `scripts/experiment_gate.py`。
 - **原理解释与复盘**：当用户询问“这套门禁当初为什么这么设计、怎么改阈值、触发后为什么拦我、为什么不能直接从 Hook 拉起子 Agent”时，读取 `references/design-rationale.md` 与 `references/schema-and-contracts.md` 准确作答。
+- **编写或大改锚点文档（`anchor_docs`）**：新建或修订项目总纲、架构契约、评测基准或方法论文档前，必读 `references/anchor-doc-contract.md` 核对 5 条通用硬契约（验收与诊断豁免分离、载体否决与原则保留分离、正反例成对、探索期绝对标尺与压缩期恢复率分栏、0-token 字面压力测试），确保护栏同时防住“文档写偏”与“执行跑偏”。
+- **重大路线分歧与防顺从盲审**：日常小节已常驻全局规则；遇重大架构取舍、跨家族解锁/转向审计或需复盘防顺从校准原理时，查阅 `references/epistemic-vigilance.md` 获取文献依据、匿名方案 A/B 并排盲审 Prompt 模板、**跨家族审计去权威化 + 第 0 节 `Stage-Gate Pre-Check` + 执行/解读分离契约**及 2×2 区分度回归用例。
+- **搭建或开跑自治探索 / 多岛进化流水线（AIDE / FunSearch / AlphaEvolve 类）**：动工或启动长波前必读 `references/autonomous-exploration-gates.md`，强制过 **Identity Seed 零改动复现基线、1-Node 沙箱开箱活检、起跑系统性退化早停熔断、契约壳与算法变异区物理隔离** 4 道硬闸门。
 
 ## 2. 三层纵深架构速览
 
@@ -73,16 +76,19 @@ python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\relay_
   --next-action "按总纲 v3.0 实现零魔法系数的 PrepVM 蒙特卡洛前瞻上限测试"
 ```
 
-- 自动以 `[接力 #N] <项目名> · <中文主题>` 命名新会话（未传 `--title` 时自动从 `.agents/HANDOFF.md` 提取可读中文主题），默认继承项目 ID 与 `pro` 档位模型。
+- 自动以 `[接力 #N] <项目名> · <中文主题>` 命名新会话（未传 `--title` 时自动从 `.agents/HANDOFF.md` 提取可读中文主题），默认继承项目 ID 与当前会话实际模型（`inherit`，读取失败回退 `gemini-4-neon-medium`）。
 - **双安全锁**：若存在未解除的 L2 平台期硬锁（`exit 3`）或已达 `max_relays` 上限（默认 `5`，`exit 4`），拒绝继续自动接力并强制交回人类复核；确认无误后可用 `--reset` 重置接力计数。
 
 ### 3.4 触发拦截后的标准处置（严禁绕过）
 
 - **命中“打地鼠熔断”**：执行 `read_file` 读取 `reason` 列出的任一锚点文档，对照总纲红线判断是否应停手切架构；`read_file` 完成后 L1 自动清零计数放行。
-- **命中“L2 平台期硬锁”**：严禁直接删锁继续微调。必须先派发只读 `research` 子代理，仅传入 `anchor_docs` + `ledger.jsonl` 最近 5 条 + 当前脚本 diff，做零上下文对抗审查；收到审查结论后（`PostToolUse` 观测到 `invoke_subagent` 或按审查结果切新脚本），再推进下一步。
+- **命中“L2 平台期硬锁”**：严禁直接删锁继续微调。必须先派发只读 `research` 子代理，仅传入 `anchor_docs` + `ledger.jsonl` 最近 5 条 + 当前脚本 diff，做零上下文对抗审查；审查须固定核验一项**非物理妥协反拷问**——盘点当前方案中写死的上限或裁剪条件，区分哪些是业务/物理硬约束，哪些只是迁就当前慢实现或迎合单边护栏的临时妥协，并评估优化实现以解除截断是否可直接破除瓶颈；收到审查结论后（`PostToolUse` 观测到 `invoke_subagent` 或按审查结果切新脚本），再推进下一步。
 
 ## 4. 深入参考
 
 - 设计动机、真实事故复盘与文献依据：[references/design-rationale.md](references/design-rationale.md)
 - 配置文件 Schema、状态机与 Hook 契约：[references/schema-and-contracts.md](references/schema-and-contracts.md)
+- 锚点文档编写与修订通用契约（防 LLM 误读与规则空子）：[references/anchor-doc-contract.md](references/anchor-doc-contract.md)
+- 认知警觉、防顺从匿名盲审模板与 2×2 区分度验收：[references/epistemic-vigilance.md](references/epistemic-vigilance.md)
+- 自治探索与进化流水线 4 道防空转硬闸门：[references/autonomous-exploration-gates.md](references/autonomous-exploration-gates.md)
 - 协同护栏说明：超长上下文下的 `manage_task(status)` 高频忙等轮询退化（如挂完 `schedule` 后仍连续轮询导致空转烧额度）由全局确定性硬护栏 `~/.gemini/config/hooks/guardrails.py`（Rule 6：45 秒内同 `TaskId` 超过 2 次直接 `PreToolUse` 硬熔断）兜底。
