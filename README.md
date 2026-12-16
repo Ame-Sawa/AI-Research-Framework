@@ -1,8 +1,8 @@
 # AI-Research-Framework
 
-面向个人科研、文献沉淀与工程落地的跨设备全局 Agent Skills 套件（适配 **Codex**、**Antigravity** 与 **OpenCode** 桌面端 / CLI）。
+面向个人科研、文献沉淀与工程落地的跨设备 Agent 研究与编程底座（适配 **Codex**、**Antigravity** 与 **OpenCode** 桌面端 / CLI）。
 
-本仓库将六套正交技能整合为从**原始资料解析 → 联邦知识库编译 → 规格驱动工程设计 → 多智能体并行交付 + 运行时防漂移护栏与云端算力运维**的完整闭环，用于在多台设备之间统一分发与同步工作流规范。
+本仓库将 **五套正交技能 + 三端全局协作规则 + 运行时防漂移/跨会话同步 Hook + 一键 Bootstrap 脚本** 整合为从**原始资料解析 → 联邦知识库编译 → 规格驱动工程设计 → 多智能体并行交付 + 运行时防漂移护栏与跨会话同步**的完整闭环，便于在任意新主机上快速搭建统一底座。
 
 ---
 
@@ -15,18 +15,18 @@ flowchart LR
     C -->|"3. 对齐 baseline & 核验原文"| D["kb-engineering<br/>可执行 specs/ 规格书"]
     D -->|"4. 契约冻结 & Worktree 并行"| E["subagent-ops<br/>多智能体开发 · 审查 · 合并"]
     E -.->|"工程踩坑 & 决策反哺"| C
-    F["anti-drift-harness<br/>L1 Hook 熔断 · L2 实验平台期锁 · L3 零上下文审查"] -.->|"运行时防漂移护栏"| D
-    F -.->|"阻断超长会话失忆与打地鼠"| E
+    F["anti-drift-harness + 全局规则<br/>L1 Hook · 硬护栏 · 跨会话同步 · L2/L3 门禁"] -.->|"运行时防漂移与同步"| D
+    F -.->|"阻断长会话失忆、打地鼠与红队空转"| E
 ```
 
-| 层级 | 技能 | 核心职责 | 触发时机 |
+| 层级 | 组件 | 核心职责 | 触发时机 |
 | :--- | :--- | :--- | :--- |
 | **文档解析层** | [`mineru`](skills/mineru/SKILL.md) | 本地 / Colab 文档解析、OCR、表格与公式提取、分页续读与稳定 `doc:...` 定位符引用 | 阅读、转换、检索或引用 PDF / 扫描件 / Office / HTML 等非纯文本文档 |
 | **知识底座层** | [`knowledge-base`](skills/knowledge-base/SKILL.md) | 跨领域联邦知识库全生命周期管理（`KB_HUB.md`、Pre-Ingest 门禁、Tier 0/1 懒解析、`wiki/` 专题编译、`rg` / `qmd` 检索、`lint_kb.py` 巡检） | 初始化知识库、批量迁入文献、懒解析编译、跨学科查资料与一致性巡检 |
 | **工程消费层** | [`kb-engineering`](skills/kb-engineering/SKILL.md) | 叠加在 `knowledge-base` 之上：对齐 `baseline/` 约束、强制回查 `raw/docs/` 原文核验精确规格、先出 `specs/` 规格书再编码并反哺 `wiki/` | 技术选型、架构设计、模块开发、协议/公式边界核对与排障 |
-| **协作交付层** | [`subagent-ops`](skills/subagent-ops/SKILL.md) | 跨 Codex、Antigravity 与 OpenCode 共享的多智能体工程流水线：`.agent-ops/` 唯一事实源、原子锁、`git worktree` / OpenCode 原生 Worktree 隔离开发、零上下文对抗审查与串行合并 | 初始化协作目录、拆解并行任务、冻结接口契约、多智能体并行开发与审查合并 |
-| **防漂移护栏层** | [`anti-drift-harness`](skills/anti-drift-harness/SKILL.md) | 面向超长会话与算法/工程迭代的三层防漂移门禁与确定性硬护栏：全局 L1 Hook（锚点防失忆脉冲、跨接力链打地鼠熔断、慢跑提醒）、确定性硬护栏（`guardrails.py` 含 `manage_task(status)` 忙等轮询熔断、L0 门禁、裸跑 `scratch/*.py` 拦截与关键门禁保护）、项目级 L2 实验账本平台期锁（Bootstrap 95% CI、防换名洗白）与 L3 零上下文盲审 / `220k` 自动接力与战略审计 | 新机器一键部署/卸载/巡检防漂移与确定性硬护栏 Hook、接入 L2 实验平台期门禁、编写锚点文档、执行防顺从匿名盲审与自治探索防空转核验 |
-| **云端算力运维层** | [`cloud-gpu-ops`](skills/cloud-gpu-ops/SKILL.md) | 云端多卡 GPU 训练实例与 SSH 远程长任务的固定心跳、启动验活与看门狗等待分离（挂完 `schedule` 后零工具调用结束 turn）、PowerShell→SSH 引号契约与零闲置止损纪律 | 操作远程 SSH 服务器、租用云端 GPU 实例启动/巡检训练任务与止损回收 |
+| **协作交付层** | [`subagent-ops`](skills/subagent-ops/SKILL.md) | 跨 Codex、Antigravity 与 OpenCode 共享的多智能体工程流水线：`.agent-ops/` 唯一事实源、原子锁、Worktree 隔离开发、Gate 3 零上下文对抗审查（含单机 Non-Goals 与 `DIFF_SCOPED_REAUDIT` 单调收敛）与串行合并 | 初始化协作目录、拆解并行任务、冻结接口契约、多智能体并行开发与审查合并 |
+| **防漂移与同步层** | [`anti-drift-harness`](skills/anti-drift-harness/SKILL.md) | 三层防漂移门禁 + 确定性硬护栏 + 跨会话同步：全局 L1 Hook（`drift_guard.py` 锚点脉冲/打地鼠熔断/只读审计连续轮次校准）、确定性硬护栏（`guardrails.py` 忙等轮询熔断/大文件保护/只读 `kb/raw/` 保护）、跨会话实时同步（`session_sync.py`）、项目级 L2 实验平台期锁、大范式组合治理门禁与 L3 零上下文盲审 / `220k` 自动接力 | 新机器一键部署/卸载/巡检全部全局 Hook、接入 L2 实验门禁、编写锚点文档、执行防顺从盲审与大范式组合探索 |
+| **全局规则与跨会话层** | [`configs/`](configs/) | 三端全局协作规则模板（Antigravity `GEMINI.md`、Codex `AGENTS.md`、OpenCode `AGENTS.md` + `opencode.jsonc`）以及跨平台 Codex `SessionStart` Hook（自动注入 `.agents/RECENT_CHANGES.md`） | 新主机 Bootstrap 初始化三端一致的协作纪律与跨会话交接 |
 
 ---
 
@@ -35,92 +35,97 @@ flowchart LR
 ```text
 AI-Research-Framework/
 ├── README.md
-├── install.ps1                                 # Windows 一键安装 / 同步脚本
-├── install.sh                                  # macOS / Linux 一键安装 / 同步脚本
+├── .gitattributes                                # 固定 install.sh 使用 LF 换行
+├── install.ps1                                   # Windows 技能同步 & 一键 Bootstrap 脚本
+├── install.sh                                    # macOS / Linux 技能同步 & 一键 Bootstrap 脚本
+├── configs/                                      # 三端全局规则与 Codex SessionStart Hook
+│   ├── antigravity/
+│   │   └── GEMINI.md                             # Antigravity 全局规则模板
+│   ├── codex/
+│   │   ├── AGENTS.md                             # Codex 全局规则模板
+│   │   ├── session-recent-changes.py             # 跨平台 Codex SessionStart Hook
+│   │   └── install_hook.py                       # Codex hooks.json 幂等合并工具
+│   └── opencode/
+│       ├── AGENTS.md                             # OpenCode 全局规则模板
+│       └── opencode.jsonc                        # OpenCode 共享 ~/.codex/skills 配置
 └── skills/
-    ├── mineru/                                 # 文档解析与 OCR
-    │   ├── SKILL.md
-    │   ├── references/colab.md                 # Google Colab 远程解析指南
-    │   └── scripts/colab/
-    │       ├── parse-colab.ps1
-    │       └── parse_remote.py
-    ├── knowledge-base/                         # 跨领域联邦知识库底座
-    │   ├── SKILL.md
-    │   ├── references/workflows-detail.md      # Init / Pre-Ingest / 编译 / Lint 细则
-    │   └── scripts/lint_kb.py                  # 知识库结构与状态机巡检脚本
-    ├── kb-engineering/                         # 工程消费端与 Spec-First 闭环
-    │   └── SKILL.md
-    ├── subagent-ops/                           # 多智能体协作与 Worktree 流水线
-    │   └── SKILL.md
-    ├── anti-drift-harness/                     # 三层自动化防漂移门禁 + 确定性硬护栏（L1 Hook + L2 实验锁 + L3 接力/盲审）
-    │   ├── SKILL.md
-    │   ├── references/                         # 设计复盘、Schema 契约、锚点文档契约、防顺从盲审与自治探索闸门
-    │   ├── scripts/                            # drift_guard.py / guardrails.py / experiment_gate.py / relay_handoff.py / install_hooks.py / 单测
-    │   └── templates/DRIFT_GUARD.example.json
-    └── cloud-gpu-ops/                          # 云端 GPU 训练实例与 SSH 长任务看门狗/止损纪律
-        └── SKILL.md
+    ├── mineru/                                   # 文档解析与 OCR
+    ├── knowledge-base/                           # 跨领域联邦知识库底座 + lint_kb.py
+    ├── kb-engineering/                           # 工程消费端与 Spec-First 闭环
+    ├── subagent-ops/                             # 多智能体协作与 Worktree 流水线
+    └── anti-drift-harness/                       # L1/L2/L3 防漂移门禁 + 硬护栏 + session_sync.py
+        ├── SKILL.md
+        ├── references/                           # 设计复盘、Schema、锚点契约、防顺从与大范式组合门禁
+        ├── scripts/                              # drift_guard.py / guardrails.py / session_sync.py / experiment_gate.py / relay_handoff.py / install_hooks.py / 单测
+        └── templates/DRIFT_GUARD.example.json
 ```
 
 ---
 
-## 快速安装与跨设备同步
+## 快速安装与新主机一键 Bootstrap
 
-安装脚本默认将 `skills/` 下的 6 个技能同步至 `~/.codex/skills/`，**仅覆盖更新本仓库包含的技能目录**，不会影响目标目录中已有的其他自定义技能。
+默认无参运行仅将 `skills/` 下的 5 个核心技能同步至 `~/.codex/skills/`（**不覆盖其他自定义技能，也不改动已有全局规则**）；在新主机上传入 `-Bootstrap` / `--bootstrap` 即可一键铺齐「技能 + Antigravity 三组全局 Hook + Codex 跨会话 Hook + 三端全局规则」。
 
 ### Windows (PowerShell)
 
 ```powershell
 git clone https://github.com/Ame-Sawa/AI-Research-Framework.git
 cd AI-Research-Framework
+
+# 新主机一键完整搭建（Skills + Antigravity Hooks + Codex Hook + 三端全局规则）
+.\install.ps1 -Bootstrap
+
+# 或仅同步 Skills（默认向后兼容行为）
 .\install.ps1
 ```
-
-如需同步到其他目录（例如 `~/.gemini/antigravity/skills` 或 `~/.config/opencode/skills`）：
-
-```powershell
-.\install.ps1 -Target "$env:USERPROFILE\.gemini\antigravity\skills"
-```
-
-> **OpenCode 用户快捷方式**：也可以无需重复拷贝，直接在全局 `~/.config/opencode/opencode.jsonc` 中添加 `"skills": ["~/.codex/skills"]` 共享同一份技能目录。
 
 ### macOS / Linux (Bash)
 
 ```bash
 git clone https://github.com/Ame-Sawa/AI-Research-Framework.git
 cd AI-Research-Framework
+
+# 新主机一键完整搭建
+./install.sh --bootstrap
+
+# 或仅同步 Skills
 ./install.sh
 ```
 
-如需同步到其他目录：
+### 按需分项安装与安全覆盖规则
 
-```bash
-./install.sh --target "$HOME/.gemini/antigravity/skills"
-```
+| Windows 参数 | macOS / Linux 参数 | 作用 |
+| :--- | :--- | :--- |
+| `-Bootstrap` | `--bootstrap` | 等价同时开启 `-WithHooks`、`-WithRules`、`-WithCodexHook`、`-WithOpenCode` |
+| `-WithHooks` | `--with-hooks` | 调用 `install_hooks.py install`，幂等安装 Antigravity 的 `drift_guard.py`、`guardrails.py`、`session_sync.py` 至 `~/.gemini/config/` |
+| `-WithRules` | `--with-rules` | 安装 `GEMINI.md` 至 `~/.gemini/config/` 与 `AGENTS.md` 至 `~/.codex/` |
+| `-WithCodexHook` | `--with-codex-hook` | 安装 `session-recent-changes.py` 并幂等合并注册到 `~/.codex/hooks.json` |
+| `-WithOpenCode` | `--with-opencode` | 安装 `AGENTS.md` 与 `opencode.jsonc` 至 `~/.config/opencode/` |
+| `-ForceRules` | `--force-rules` | 若目标规则文件已存在，先备份为 `.bak` 再覆盖（未传入时默认跳过保留本地规则） |
+| `-Target <dir>` | `--target <dir>` | 自定义 Skills 同步目录（默认 `~/.codex/skills`） |
+
+> **模型名提示**：全局规则模板与 `subagent-ops` 中默认示例模型为 `gpt-6.3-astra`（编码 `medium` / 重型只读审查 `high`），新主机请按当前账号与 `~/.codex/config.toml` 实际可用模型替换。
 
 ### 后续拉取更新
 
-在其他设备上同步最新版本只需两步：
-
 ```bash
 git pull
-# Windows:
-.\install.ps1
+# Windows（刷新 Skills 与 Hooks，保留已有自定义规则）:
+.\install.ps1 -WithHooks -WithCodexHook
 # macOS / Linux:
-./install.sh
+./install.sh --with-hooks --with-codex-hook
 ```
 
 ---
 
 ## 推荐环境依赖
 
-部分技能脚本与工作流依赖以下本机命令行工具（按需安装）：
-
-| 工具 | 关联技能 | 用途 | 安装参考 |
+| 工具 | 关联组件 | 用途 | 安装参考 |
 | :--- | :--- | :--- | :--- |
 | **ripgrep (`rg`)** | `knowledge-base` / `kb-engineering` | 知识库高频精准检索（替代裸 `git grep`） | Windows: `winget install --id BurntSushi.ripgrep.MSVC --exact`<br>macOS: `brew install ripgrep` |
+| **Python 3.10+** | `anti-drift-harness` / `knowledge-base` / `mineru` / `configs` | 运行 Hook 脚本、`lint_kb.py` 与 Bootstrap 合并逻辑（零第三方依赖） | Python 3.10+ |
+| **Git 2.30+** | `subagent-ops` / `session_sync.py` | `git worktree` 隔离开发、串行合并与跨会话状态快照 | Git 2.30+ |
 | **MinerU CLI (`mineru`)** | `mineru` / `knowledge-base` | 本地或远程 PDF/OCR/多格式文档解析 | 按 MinerU 官方文档安装并确认 `mineru --version` 可用 |
-| **Python 3** | `knowledge-base` / `mineru` / `anti-drift-harness` | 运行 `lint_kb.py` 巡检、Colab 辅助脚本与防漂移 Hook/门禁脚本 | Python 3.10+ |
-| **Git** | `subagent-ops` | `git worktree` 隔离开发与串行合并门禁 | Git 2.30+ |
 | **`@tobilu/qmd`（可选）** | `knowledge-base` | 单库文献破百篇时提供本地语义 + BM25 混合检索 | 仅在知识库扩容时按需接入 |
 
 ---
@@ -134,23 +139,30 @@ git pull
 3. 派发隔离 Subagent 将多篇相关文献聚合编译进 `wiki/<topic>.md`，并运行 `python ~/.codex/skills/knowledge-base/scripts/lint_kb.py --hub KB_HUB.md <subkb-dir>` 验证一致性。
 4. 日常问答走 `KB_HUB.md → index.md → wiki/ → rg 回查 raw/docs/`，确保公式与数据可逐字溯源。
 
-### 场景 B：基于知识库的复杂工程开发
+### 场景 B：基于知识库的复杂工程与研究迭代
 
 1. 叠加 `kb-engineering`：对齐项目 `baseline/` 约束，回到 `raw/docs/` 核验精确接口签名、公式与边界条件，先产出 `<domain>/kb/specs/YYYY-MM-DD-<task>.md`。
-2. 启用 `subagent-ops`：在主干冻结 `.agent-ops/ARCHITECTURE_CONTRACT.md` 与 `TASK_LEDGER.json`，在独立 `git worktree` 中并行实现与单测，经零上下文对抗审查后串行合并。
-3. 将实施过程中发现的隐蔽陷阱或架构决策反哺回 `wiki/` 并刷新 `Last Verified`。
+2. 启用 `subagent-ops`：在主干冻结 `.agent-ops/ARCHITECTURE_CONTRACT.md` 与 `TASK_LEDGER.json`，在独立 Worktree 中并行实现与单测，经 Gate 3 零上下文对抗审查后串行合并。
+3. 运行时由 `anti-drift-harness`（`guardrails.py` + `drift_guard.py` + `session_sync.py` + L2 实验账本 / 大范式组合门禁）守住防漂移底线，并将踩坑结论反哺回 `wiki/` 与 `.agents/RECENT_CHANGES.md`。
 
 ---
 
-## 维护与回传
-
-在本机调整了 `~/.codex/skills/` 下的技能后，可复制回本仓库的 `skills/` 目录并提交推送，便于其他设备拉取同步：
+## 验证与回传维护
 
 ```powershell
-# 示例（Windows PowerShell）
-foreach ($s in @("knowledge-base", "kb-engineering", "mineru", "subagent-ops", "anti-drift-harness", "cloud-gpu-ops")) {
+# 运行防漂移、硬护栏与安装器单测
+python -X utf8 .\skills\anti-drift-harness\scripts\test_drift_guard.py
+python -X utf8 .\skills\anti-drift-harness\scripts\test_guardrails.py
+python -X utf8 .\skills\anti-drift-harness\scripts\test_install_hooks.py
+```
+
+在本机迭代了全局技能或 Hook 后，可同步回仓库并提交推送（注意剔除本地测试临时目录与 `.agents/`）：
+
+```powershell
+foreach ($s in @("knowledge-base", "kb-engineering", "mineru", "subagent-ops", "anti-drift-harness")) {
     Remove-Item -Recurse -Force ".\skills\$s"
     Copy-Item -Recurse -Force "$env:USERPROFILE\.codex\skills\$s" ".\skills\$s"
 }
+Copy-Item -Force "$env:USERPROFILE\.gemini\config\hooks\session_sync.py" ".\skills\anti-drift-harness\scripts\session_sync.py"
 git status
 ```

@@ -1,90 +1,46 @@
 #!/usr/bin/env python3
-"""Idempotent installer / uninstaller / status inspector for anti-drift-harness L1 hooks & deterministic guardrails.
-
-Manages:
-- <config_dir>/hooks/drift_guard.py (copied from this Skill's scripts/drift_guard.py)
-- <config_dir>/hooks/guardrails.py (copied from this Skill's scripts/guardrails.py)
-- Top-level `"anti-drift-harness"` and `"harness-guardrails"` entries inside <config_dir>/hooks.json
-
-Preserves all other hook groups in hooks.json and creates hooks.json.bak before writing.
-"""
-
+"""Manage Antigravity hooks while preserving unrelated groups."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import os
 import shutil
-import sys
 from pathlib import Path
 from typing import Any
-
-SKILL_SCRIPTS_DIR = Path(__file__).resolve().parent
-SOURCE_SCRIPT = SKILL_SCRIPTS_DIR / "drift_guard.py"
-GUARDRAILS_SOURCE_SCRIPT = SKILL_SCRIPTS_DIR / "guardrails.py"
-HOOK_GROUP_KEY = "anti-drift-harness"
-GUARDRAILS_GROUP_KEY = "harness-guardrails"
 
 EDIT_MATCHER = "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file"
 POST_MATCHER = f"read_file|run_command|{EDIT_MATCHER}|invoke_subagent"
 GUARDRAILS_MATCHER = f"run_command|manage_task|{EDIT_MATCHER}"
+PYTHON = "python" if os.name == "nt" else "python3"
+SYNC = "cross-session-sync"
 
 
-def build_guardrails_group() -> dict[str, Any]:
-    return {
-        "PreToolUse": [
-            {
-                "matcher": GUARDRAILS_MATCHER,
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": "python -X utf8 hooks/guardrails.py",
-                        "timeout": 5,
-                    }
-                ],
-            }
-        ]
-    }
+def command(script, matcher=None):
+    hook = {"type": "command", "command": f"{PYTHON} -X utf8 hooks/{script}", "timeout": 5}
+    return [hook] if matcher is None else [{"matcher": matcher, "hooks": [hook]}]
 
 
-def build_hook_group() -> dict[str, Any]:
-    return {
-        "PreToolUse": [
-            {
-                "matcher": EDIT_MATCHER,
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": "python -X utf8 hooks/drift_guard.py PreToolUse",
-                        "timeout": 5,
-                    }
-                ],
-            }
-        ],
-        "PreInvocation": [
-            {
-                "type": "command",
-                "command": "python -X utf8 hooks/drift_guard.py PreInvocation",
-                "timeout": 5,
-            }
-        ],
-        "PostToolUse": [
-            {
-                "matcher": POST_MATCHER,
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": "python -X utf8 hooks/drift_guard.py PostToolUse",
-                        "timeout": 5,
-                    }
-                ],
-            }
-        ],
-    }
+GROUPS = {
+    "harness-guardrails": ("guardrails", {
+        "PreToolUse": command("guardrails.py", GUARDRAILS_MATCHER),
+    }),
+    "anti-drift-harness": ("drift_guard", {
+        "PreToolUse": command("drift_guard.py PreToolUse", EDIT_MATCHER),
+        "PreInvocation": command("drift_guard.py PreInvocation"),
+        "PostToolUse": command("drift_guard.py PostToolUse", POST_MATCHER),
+    }),
+    SYNC: ("session_sync", {
+        "SessionStart": command("session_sync.py"),
+        "PostToolUse": command("session_sync.py", EDIT_MATCHER),
+        "PreInvocation": command("session_sync.py"),
+    }),
+}
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
 
 def _load_hooks_json(path: Path) -> dict[str, Any]:
@@ -104,116 +60,60 @@ def _save_hooks_json(path: Path, data: dict[str, Any]) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def do_install(config_dir: Path) -> int:
-    if not SOURCE_SCRIPT.is_file():
-        sys.stderr.write(f"[ERROR] Source script missing: {SOURCE_SCRIPT}\n")
-        return 1
-    if not GUARDRAILS_SOURCE_SCRIPT.is_file():
-        sys.stderr.write(f"[ERROR] Guardrails source script missing: {GUARDRAILS_SOURCE_SCRIPT}\n")
-        return 1
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("install", "uninstall", "status"))
+    parser.add_argument("--config-dir", default="~/.gemini/config")
+    parser.add_argument("--no-session-sync", action="store_true", help="Leave cross-session sync unmanaged")
+    args = parser.parse_args(argv)
+    root = Path(args.config_dir).expanduser().resolve()
+    path = root / "hooks.json"
+    try:
+        data = _load_hooks_json(path)
+    except (ValueError, OSError):
+        if args.action != "status":
+            raise
+        data = {}
 
-    hooks_dir = config_dir / "hooks"
-    hooks_dir.mkdir(parents=True, exist_ok=True)
-    target_script = hooks_dir / "drift_guard.py"
-    target_guardrails = hooks_dir / "guardrails.py"
-    shutil.copy2(SOURCE_SCRIPT, target_script)
-    shutil.copy2(GUARDRAILS_SOURCE_SCRIPT, target_guardrails)
-
-    hooks_json_path = config_dir / "hooks.json"
-    data = _load_hooks_json(hooks_json_path)
-    data[GUARDRAILS_GROUP_KEY] = build_guardrails_group()
-    data[HOOK_GROUP_KEY] = build_hook_group()
-    _save_hooks_json(hooks_json_path, data)
-
-    print(f"[OK] Installed drift_guard.py -> {target_script}")
-    print(f"[OK] Installed guardrails.py -> {target_guardrails}")
-    print(f"[OK] Registered `{GUARDRAILS_GROUP_KEY}` & `{HOOK_GROUP_KEY}` in {hooks_json_path}")
-    return 0
-
-
-def do_uninstall(config_dir: Path) -> int:
-    hooks_json_path = config_dir / "hooks.json"
-    removed_entry = False
-    if hooks_json_path.is_file():
-        data = _load_hooks_json(hooks_json_path)
-        changed = False
-        for key in (HOOK_GROUP_KEY, GUARDRAILS_GROUP_KEY):
+    status = {"config_dir": str(root)}
+    ok = True
+    changed = False
+    for key, (name, group) in GROUPS.items():
+        source = Path(__file__).resolve().with_name(name + ".py")
+        target = root / "hooks" / source.name
+        enabled = key != SYNC or not args.no_session_sync
+        if args.action == "status":
+            original, installed = _sha256(source), _sha256(target)
+            matches = bool(installed) and original == installed
+            registered = data.get(key) == group
+            # Keep the original drift_guard field names.
+            prefix = "" if name == "drift_guard" else name + "_"
+            script = prefix or "script_"
+            status[script + "installed"] = bool(installed)
+            status[script + "matches_skill_source"] = matches
+            status[(prefix or "hooks_json_") + "registered"] = registered
+            status[prefix + "source_sha256"] = original[:12] or None
+            status[prefix + "installed_sha256"] = installed[:12] or None
+            if enabled and not (matches and registered):
+                ok = False
+        elif enabled and args.action == "install":
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            data[key] = group
+            changed = True
+            print(f"[OK] Installed {key} -> {target}")
+        elif enabled:
             if key in data:
                 del data[key]
                 changed = True
-        if changed:
-            _save_hooks_json(hooks_json_path, data)
-            removed_entry = True
+            if target.is_file():
+                target.unlink()
 
-    removed_script = False
-    for name in ("drift_guard.py", "guardrails.py"):
-        p = config_dir / "hooks" / name
-        if p.is_file():
-            p.unlink()
-            removed_script = True
-
-    print(f"[OK] Uninstall complete (entry_removed={removed_entry}, script_removed={removed_script})")
-    return 0
-
-
-def do_status(config_dir: Path) -> int:
-    hooks_json_path = config_dir / "hooks.json"
-    target_script = config_dir / "hooks" / "drift_guard.py"
-    target_guardrails = config_dir / "hooks" / "guardrails.py"
-
-    script_exists = target_script.is_file()
-    hash_match = script_exists and SOURCE_SCRIPT.is_file() and (_sha256(target_script) == _sha256(SOURCE_SCRIPT))
-    guardrails_exists = target_guardrails.is_file()
-    guardrails_hash_match = (
-        guardrails_exists
-        and GUARDRAILS_SOURCE_SCRIPT.is_file()
-        and (_sha256(target_guardrails) == _sha256(GUARDRAILS_SOURCE_SCRIPT))
-    )
-    registered = False
-    guardrails_registered = False
-    if hooks_json_path.is_file():
-        try:
-            data = _load_hooks_json(hooks_json_path)
-            registered = HOOK_GROUP_KEY in data
-            guardrails_registered = GUARDRAILS_GROUP_KEY in data
-        except Exception:
-            registered = False
-            guardrails_registered = False
-
-    status = {
-        "config_dir": str(config_dir),
-        "script_installed": script_exists,
-        "script_matches_skill_source": hash_match,
-        "hooks_json_registered": registered,
-        "source_sha256": _sha256(SOURCE_SCRIPT)[:12] if SOURCE_SCRIPT.is_file() else None,
-        "installed_sha256": _sha256(target_script)[:12] if script_exists else None,
-        "guardrails_installed": guardrails_exists,
-        "guardrails_matches_skill_source": guardrails_hash_match,
-        "guardrails_registered": guardrails_registered,
-        "guardrails_source_sha256": _sha256(GUARDRAILS_SOURCE_SCRIPT)[:12] if GUARDRAILS_SOURCE_SCRIPT.is_file() else None,
-        "guardrails_installed_sha256": _sha256(target_guardrails)[:12] if guardrails_exists else None,
-    }
-    print(json.dumps(status, ensure_ascii=False, indent=2))
-    all_ok = script_exists and hash_match and registered and guardrails_exists and guardrails_hash_match and guardrails_registered
-    return 0 if all_ok else 1
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Install, uninstall, or inspect anti-drift-harness L1 hooks.")
-    parser.add_argument("action", choices=("install", "uninstall", "status"))
-    parser.add_argument(
-        "--config-dir",
-        default=str(Path("~/.gemini/config").expanduser()),
-        help="Target Antigravity config directory (default: ~/.gemini/config)",
-    )
-    args = parser.parse_args(argv)
-    config_dir = Path(args.config_dir).expanduser().resolve()
-
-    if args.action == "install":
-        return do_install(config_dir)
-    if args.action == "uninstall":
-        return do_uninstall(config_dir)
-    return do_status(config_dir)
+    if changed:
+        _save_hooks_json(path, data)
+    if args.action == "status":
+        print(json.dumps(status, ensure_ascii=False, indent=2))
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

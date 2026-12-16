@@ -26,6 +26,7 @@ DEFAULTS = {
         "max_cross_relay_patch_cycles": 8,
         "slow_run_warn_seconds": 300,
         "slow_run_warn_streak": 2,
+        "readonly_audit_warn_streak": 2,
     },
     "watched_extensions": (".py", ".cs", ".ts", ".tsx", ".cpp", ".hlsl"),
     "ignore_path_prefixes": (".agents/", "docs/", "tests/"),
@@ -38,8 +39,34 @@ STATE_DEFAULTS = {
     "last_critical_warn_ts": 0.0,
     "last_critical_warn_step": -999,
     "last_slow_run_warn_key": "",
+    "readonly_audit_streak": 0,
+    "readonly_audit_last_ts": 0.0,
+    "last_readonly_audit_warn_streak": 0,
     "total_steps": 0,
 }
+RE_CODEX_EXEC = re.compile(r"\bcodex(?:\.exe)?\b[^\r\n]*\bexec\b", re.IGNORECASE)
+RE_READONLY_SANDBOX = re.compile(
+    r"(?:^|\s)(?:-s|--sandbox)(?:\s+|=)['\"]?read-only['\"]?(?=\s|[;|&]|$)", re.IGNORECASE
+)
+RE_AUDIT_STREAK_RESET = re.compile(
+    r"\bgit\s+commit\b|\brecord-audit\b|research_harness\.py\b[^\r\n]*\brun\b"
+    r"|blackbox_eval\.py\b|colab_dispatch\.py\b[^\r\n]*\brun\b"
+    r"|issue_audit_signoff\.py\b[^\r\n]*\bissue\b|evaluate_(?:oos|frozen)\.py\b",
+    re.IGNORECASE,
+)
+AUDIT_STREAK_TTL_SECONDS = 3600.0
+
+
+def is_readonly_codex_audit(cmd):
+    if not isinstance(cmd, str) or not cmd.strip():
+        return False
+    return bool(RE_CODEX_EXEC.search(cmd) and RE_READONLY_SANDBOX.search(cmd))
+
+
+def resets_readonly_audit_streak(cmd):
+    if not isinstance(cmd, str) or not cmd.strip():
+        return False
+    return bool(RE_AUDIT_STREAK_RESET.search(cmd))
 
 
 def read_object(path):
@@ -247,6 +274,19 @@ def invocation(state, thresholds, anchors, tokens, now, relay_info=None, slow_in
                 f"连续 {thresholds.get('slow_run_warn_streak', 2)} 轮实验耗时 >{min_secs // 60}m（{summary}）。"
                 "放量前先用 15s 拆分确认是物理必要算力（放行/优先上 Colab）还是 CPU/缓存空转（满足回本公式则先修再跑）。"
             )
+    audit_limit = int(thresholds.get("readonly_audit_warn_streak", 2) or 0)
+    audit_streak = int(state.get("readonly_audit_streak", 0) or 0)
+    audit_last_ts = float(state.get("readonly_audit_last_ts", 0.0) or 0.0)
+    if (audit_limit > 0 and audit_streak >= audit_limit
+            and (audit_last_ts <= 0 or now - audit_last_ts <= AUDIT_STREAK_TTL_SECONDS)
+            and int(state.get("last_readonly_audit_warn_streak", 0) or 0) != audit_streak):
+        state["last_readonly_audit_warn_streak"] = audit_streak
+        return injected(
+            f"本会话已连续执行 {audit_streak} 轮只读审计（codex read-only）：\n"
+            "- 若仍在关闭真实 P0/P1 阻断（数据泄漏/物理数学错/必崩/核心契约违约/实盘资金漏洞），请继续修完复审不要停；\n"
+            "- 若真 P0/P1 已清零、仅剩 P2_NIT 或单机 Non-Goals（本地防手改/<1e-6 浮点末位/未改区防御胶水），"
+            "请留档放行，勿为追“0 P2”循环；复审请锁定修复 Diff（DIFF_SCOPED_REAUDIT）并优先用 medium。"
+        )
     return {}
 
 
@@ -311,7 +351,7 @@ def pre_tool(state, basename_cycles, config, locks, target, root, windows, ancho
     return fallback("PreToolUse")
 
 
-def post_tool(state, config, name, target, anchor_paths, locks, now, research_review, edit_key):
+def post_tool(state, config, name, target, anchor_paths, locks, now, research_review, edit_key, cmd=None):
     if name == "read_file" and target in anchor_paths:
         state.update(steps_since_anchor=0, patch_cycles={}, last_anchor_read_ts=now)
     elif name == "invoke_subagent":
@@ -323,6 +363,17 @@ def post_tool(state, config, name, target, anchor_paths, locks, now, research_re
         state["steps_since_anchor"] += 1
         state["total_steps"] += 1
         update_cycles(state["patch_cycles"], name, edit_key)
+        if name == "run_command":
+            if is_readonly_codex_audit(cmd):
+                last_ts = float(state.get("readonly_audit_last_ts", 0.0) or 0.0)
+                if last_ts > 0 and now - last_ts > AUDIT_STREAK_TTL_SECONDS:
+                    state["readonly_audit_streak"] = 0
+                    state["last_readonly_audit_warn_streak"] = 0
+                state["readonly_audit_streak"] = int(state.get("readonly_audit_streak", 0) or 0) + 1
+                state["readonly_audit_last_ts"] = now
+            elif resets_readonly_audit_streak(cmd):
+                state["readonly_audit_streak"] = 0
+                state["last_readonly_audit_warn_streak"] = 0
     else:
         return False
     return True
@@ -394,7 +445,8 @@ def run_hook(payload, *, state_root=None, brain_root=None, now=None, event_hint=
             save_state(workspace_state_path, workspace_state)
         elif config["thresholds"]["max_cross_relay_patch_cycles"] > 0 and update_cycles(basename_cycles, name, basename):
             save_state(workspace_state_path, workspace_state)
-        if post_tool(state, config, name, target, anchor_paths, locks, now, research_review, edit_key):
+        cmd = tool.get("args", {}).get("CommandLine") if name == "run_command" else None
+        if post_tool(state, config, name, target, anchor_paths, locks, now, research_review, edit_key, cmd=cmd):
             save_state(state_path, state)
         return {}
     except Exception:

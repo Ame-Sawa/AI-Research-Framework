@@ -18,7 +18,7 @@ description: 跨 Codex、Antigravity 与 OpenCode 通用的多智能体工程协
   - **禁止 Artifact 状态孤岛**：在 Planning 模式下生成的 Implementation Plan / Task List 获批后，必须立即同步写入 `.agent-ops/ARCHITECTURE_CONTRACT.md` 与 `.agent-ops/TASK_LEDGER.json`，确保其他客户端随时可见。
   - **独立端口预览联调**：启动本地前端/API 服务或浏览器验证前，必须读取当前 Worktree 下 `.env.agent` 中的 `AGENT_TEST_PORT`（`18000 + offset`），严禁占用默认固定端口与后台任务冲突。
 - **当运行于 Codex 桌面端 / CLI 时**：
-  - **多线程沙盒与异步批处理**：优先认领正交后端/算法实现、单测补全与重构工单；可在桌面端将新线程工作目录绑定至对应 `<WORKTREE_PATH>`，或通过无头命令 `codex exec --full-auto -C <WORKTREE_PATH> - < .agent-ops/briefs/<TASK_ID>.md` 批量推进。
+  - **多线程沙盒与异步批处理**：优先认领正交后端/算法实现、单测补全与重构工单；可在桌面端将新线程工作目录绑定至对应 `<WORKTREE_PATH>`，或通过无头命令 `codex exec --full-auto -m gpt-6.3-astra -c model_reasoning_effort="medium" -C <WORKTREE_PATH> - < .agent-ops/briefs/<TASK_ID>.md` 批量推进（Gate 3 零上下文只读审查使用 `codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort="high" -C <WORKTREE_PATH> - < <REVIEW_BRIEF>`）。
 - **当运行于 OpenCode（Desktop / TUI / CLI）时**：
   - **原生 Worktree 与会话迁移**：优先使用 Code Mode 原生工具 `tools.opencode.worktree_create({ name })`、`tools.opencode.worktree_list()`、`tools.opencode.worktree_remove({ directory })` 管理隔离工作树，并在需要切换工作目录时调用 `tools.opencode.session.move({ directory })`（注意迁移在下一个安全边界生效，勿在同一次 `execute` 调用中混跑目标目录依赖工具）；在无 `bash` 的 Windows 环境下，使用 PowerShell / Python 直接生成 `.env.agent` 端口配置与复制本地 `.env`。
   - **原生异步 Subagent 调度**：`MODE_A_EXPLORE` 只读侦察优先通过 `subagent` 工具派生内置 `explore` 代理；`MODE_C_WORKTREE` / `MODE_D_RACE` 或多步独立任务派生 `general` 或自定义编码子代理（所有 subagent 默认后台异步运行，主控等待 `<background-result>` 自动回调，严禁轮询）；`MODE_B_REVIEW` 零上下文对抗审查可直接派生只读子代理（或自定义无写权限的 `reviewer` subagent）仅读取契约与 `git diff`。
@@ -290,7 +290,8 @@ PY
     3. **测试欺骗（Test Gaming）**：删除原有断言、弱化校验条件，或直接 Mock 掉被测核心逻辑本身来凑通过率。
     4. **低质代码膨胀（Slop）**：死代码、未复用仓内已有工具函数重复造轮子、多余的空壳抽象层。
     5. **尺度与架构失真（并发/性能任务）**：存在单点同步阻塞导致上游饿死、缩水尺度测试冒充生产基准，或未核销的设计能力静默降级。
-  - **裁决与熔断**：将审查报告写入 `.agent-ops/handoffs/<TASK_ID>-review.md`，输出 `VERDICT: APPROVE | REQUEST_CHANGES` 与 `[P0_BLOCKER | P1_MAJOR | P2_NIT] 文件:行号 — 问题 | 最小修复指令`。存在任何 P0/P1 必须打回原 Worktree（`retry_count + 1`）；累计 3 次未过立即标记 `FAILED_ESCALATED` 转交人工。
+  - **默认信任模型与非目标豁免（Default Non-Goals）**：除非契约明确声明为**公网多租户服务**或**实盘资金链路**，单机工程/研究任务默认豁免：① 假设本机敌手手改本地刚落盘文件/账本/symlink TOCTOU 或同进程反射/`str` 子类投毒的对抗假设；② 低于业务物理尺度的浮点末位差异（如 `< 1e-6`）与脱离实际尺度的纯人造极端输入；③ 与核心正确性无关的二次防造假胶水。上述项最多记为非阻断 `P2_NIT`，严禁升格为 `P0/P1` 阻断。
+  - **裁决与单调收敛**：将审查报告写入 `.agent-ops/handoffs/<TASK_ID>-review.md`，输出 `VERDICT: APPROVE | REQUEST_CHANGES` 与 `[P0_BLOCKER | P1_MAJOR | P2_NIT] 文件:行号 — 问题 | 最小修复指令`。存在任何真 `P0/P1` 必须打回原 Worktree 彻底修完绝不放水；**仅剩 `P2_NIT` 时直接 `APPROVE` 留档放行，严禁为追“0 P2”反复重审**。`R2+` 复审强制声明 `DIFF_SCOPED_REAUDIT`（仅核验上轮 `P0/P1` 关闭与本次修复 Diff 无新真 `P0/P1` 回归，常规复审优先降档 `medium`，禁止对未改动区发散挖洞）；累计 3 次真 `P0/P1` 仍未闭合转 `FAILED_ESCALATED` 交人工。
 - **Gate 4（Refinery 单线程串行合并回归）**：
   - 获得 `APPROVE` 后状态置为 `MERGE_QUEUED`，先抢占全局合并锁 `mkdir <MAIN_REPO>/.agent-ops/locks/REFINERY.lock`（保证双端绝对串行合流）。
   - 在 Worktree 内执行 `git rebase <BASE_BRANCH>` 并跑通跨模块全量集成门禁；全绿后切回干净主工作区执行快进合入（`git merge --ff-only agent/<TASK_ID>`）。

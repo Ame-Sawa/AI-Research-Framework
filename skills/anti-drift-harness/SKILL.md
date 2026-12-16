@@ -9,7 +9,7 @@ description: 面向超长会话与算法/工程迭代的自动化防漂移门禁
 
 ## 1. 适用场景与触发
 
-- **新机器部署 / 本机升级 / 卸载 / 巡检**：通过 `scripts/install_hooks.py` 幂等管理 `~/.gemini/config/hooks.json` 与 `drift_guard.py`。
+- **新机器部署 / 本机升级 / 卸载 / 巡检**：通过 `scripts/install_hooks.py` 幂等管理 `~/.gemini/config/hooks.json` 与三组全局 Hook 脚本（`drift_guard.py`、`guardrails.py`、`session_sync.py`）。
 - **项目接入 L2 实验门禁**：为 RL、调参、架构攻坚或长周期迭代项目配置 `.agents/DRIFT_GUARD.json` 与 `scripts/experiment_gate.py`。
 - **原理解释与复盘**：当用户询问“这套门禁当初为什么这么设计、怎么改阈值、触发后为什么拦我、为什么不能直接从 Hook 拉起子 Agent”时，读取 `references/design-rationale.md` 与 `references/schema-and-contracts.md` 准确作答。
 - **编写或大改锚点文档（`anchor_docs`）**：新建或修订项目总纲、架构契约、评测基准或方法论文档前，必读 `references/anchor-doc-contract.md` 核对 5 条通用硬契约（验收与诊断豁免分离、载体否决与原则保留分离、正反例成对、探索期绝对标尺与压缩期恢复率分栏、0-token 字面压力测试），确保护栏同时防住“文档写偏”与“执行跑偏”。
@@ -33,14 +33,16 @@ description: 面向超长会话与算法/工程迭代的自动化防漂移门禁
 ```powershell
 # 1. 先跑全套单测验活
 python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\test_drift_guard.py"
+python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\test_guardrails.py"
+python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\test_install_hooks.py"
 
-# 2. 幂等安装（自动备份原 hooks.json，复制 drift_guard.py 并安全合并配置）
+# 2. 幂等安装（自动备份原 hooks.json，复制 drift_guard.py / guardrails.py / session_sync.py 并安全合并配置）
 python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\install_hooks.py" install
 
 # 3. 查看当前安装与配置状态
 python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\install_hooks.py" status
 
-# 4. 无痕卸载（仅移除 anti-drift-harness 段与副本脚本，保留其他 Hook）
+# 4. 无痕卸载（仅移除本工具管理的 Hook 组与副本脚本，保留其他 Hook）
 python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\install_hooks.py" uninstall
 ```
 
@@ -91,4 +93,5 @@ python -X utf8 "$env:USERPROFILE\.codex\skills\anti-drift-harness\scripts\relay_
 - 锚点文档编写与修订通用契约（防 LLM 误读与规则空子）：[references/anchor-doc-contract.md](references/anchor-doc-contract.md)
 - 认知警觉、防顺从匿名盲审模板与 2×2 区分度验收：[references/epistemic-vigilance.md](references/epistemic-vigilance.md)
 - 自治探索与进化流水线 4 道防空转硬闸门：[references/autonomous-exploration-gates.md](references/autonomous-exploration-gates.md)
+- 大范式组合治理门禁（1A 前沿立项 → 1B 红线初审 → 懒建 MVP 基座 → ≤3 Family 早停上限 → 冻结公共记分牌）：[references/paradigm-portfolio-gates.md](references/paradigm-portfolio-gates.md)
 - 协同护栏说明：超长上下文下的 `manage_task(status)` 高频忙等轮询退化（如挂完 `schedule` 后仍连续轮询导致空转烧额度）由全局确定性硬护栏 `~/.gemini/config/hooks/guardrails.py`（Rule 6：45 秒内同 `TaskId` 超过 2 次直接 `PreToolUse` 硬熔断）兜底。

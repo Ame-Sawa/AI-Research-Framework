@@ -1,0 +1,5 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["opencode-side-chat"],
+  "skills": ["~/.codex/skills"]
+}

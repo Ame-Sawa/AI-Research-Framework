@@ -493,6 +493,40 @@ class TestAntiDriftHarness(unittest.TestCase):
             )
             self.assertEqual(res_write["decision"], "deny")
 
+    def test_readonly_audit_streak_non_blocking_calibration_pulse(self) -> None:
+        audit_cmd = 'Get-Content brief.md | codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort="high" -'
+        # R1: below threshold (2) -> silent
+        self._run("PostToolUse", "run_command", {"CommandLine": audit_cmd}, now=1000.0)
+        self.assertEqual(self._run("PreInvocation", now=1010.0), {})
+
+        # Coding + pytest between R1 and R2 preserves streak
+        self._run("PostToolUse", "run_command", {"CommandLine": 'codex exec --full-auto -m gpt-6.3-astra -'}, now=1050.0)
+        self._run("PostToolUse", "run_command", {"CommandLine": "pytest -q"}, now=1060.0)
+        self.assertEqual(self._run("PreInvocation", now=1070.0), {})
+
+        # R2: fires non-blocking calibration pulse once, then deduplicates
+        self._run("PostToolUse", "run_command", {"CommandLine": audit_cmd}, now=1200.0)
+        msg = self._run("PreInvocation", now=1210.0)
+        self.assertIn("injectSteps", msg)
+        text = msg["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("2 轮只读审计", text)
+        self.assertIn("DIFF_SCOPED_REAUDIT", text)
+        self.assertEqual(self._run("PreInvocation", now=1220.0), {})
+
+        # R3: still non-blocking (PreToolUse allow) and fires updated pulse once
+        self.assertEqual(
+            self._run("PreToolUse", "edit_file", {"Path": str(self.ws / "src" / "a.py")}, now=1250.0)["decision"],
+            "allow",
+        )
+        self._run("PostToolUse", "run_command", {"CommandLine": "codex exec --sandbox=read-only -m gpt-6.3-astra -"}, now=1300.0)
+        msg3 = self._run("PreInvocation", now=1310.0)
+        self.assertIn("3 轮只读审计", msg3["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+        # Milestone command resets streak cleanly
+        self._run("PostToolUse", "run_command", {"CommandLine": "python scripts/research_harness.py run --mode smoke --prereg p.json"}, now=1400.0)
+        self._run("PostToolUse", "run_command", {"CommandLine": audit_cmd}, now=1450.0)
+        self.assertEqual(self._run("PreInvocation", now=1460.0), {})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
