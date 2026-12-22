@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Context Meter</title>
+  <script src="/preload.js"></script>
+  <style>
+    :root {
+      --bg: var(--background, #f7f7f8);
+      --card-bg: var(--card, #ffffff);
+      --muted-bg: var(--muted, #eff0f1);
+      --fg: var(--foreground, #1d1f21);
+      --fg-muted: var(--muted-foreground, #5d676f);
+      --bd: var(--border, rgba(128, 128, 128, 0.2));
+      --accent: var(--primary, #007acc);
+      --ok: #2e9e5b;
+      --warn: #d4961a;
+      --danger: var(--error, #cb3d3d);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .wrap { width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden; padding: 14px 18px 20px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+    .header { margin-bottom: 10px; flex-wrap: wrap; }
+    .title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
+    .badge { font: 11px/1.2 var(--mono); padding: 2px 6px; border-radius: 4px; background: var(--muted-bg); color: var(--fg-muted); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    select, button { font: inherit; font-size: 11px; background: var(--card-bg); color: var(--fg); border: 1px solid var(--bd); border-radius: 5px; padding: 3px 6px; cursor: pointer; }
+    button:hover, select:hover { border-color: var(--accent); }
+    .card { background: var(--card-bg); border: 1px solid var(--bd); border-radius: 8px; padding: 9px 11px; margin-bottom: 8px; max-width: 100%; overflow: hidden; }
+    .hero-num { font: 700 20px/1.15 var(--mono); letter-spacing: -0.02em; }
+    .hero-sub { font: 11px/1.3 var(--mono); color: var(--fg-muted); margin-top: 2px; }
+    .pct { font: 700 16px/1 var(--mono); flex-shrink: 0; }
+    .bar-track { height: 7px; background: var(--muted-bg); border-radius: 99px; overflow: hidden; margin: 7px 0 5px; }
+    .bar-fill { height: 100%; width: 0%; border-radius: 99px; transition: width 0.25s ease, background-color 0.25s ease; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+    .stat { background: var(--card-bg); border: 1px solid var(--bd); border-radius: 8px; padding: 7px 9px; min-width: 0; }
+    .stat-label { font-size: 11px; color: var(--fg-muted); }
+    .stat-val { font: 600 13px/1.3 var(--mono); margin-top: 2px; }
+    .stat-sub { font: 10px/1.2 var(--mono); color: var(--fg-muted); margin-top: 2px; }
+    .sec-title { font-size: 11px; font-weight: 600; color: var(--fg-muted); margin-bottom: 5px; }
+    svg.spark { width: 100%; height: 48px; display: block; }
+    .table-wrap { max-height: 200px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font: 11px/1.35 var(--mono); white-space: nowrap; }
+    th { text-align: right; font-weight: 600; color: var(--fg-muted); padding: 4px; border-bottom: 1px solid var(--bd); position: sticky; top: 0; background: var(--card-bg); }
+    th:first-child, td:first-child { text-align: left; }
+    td { padding: 4px; border-bottom: 1px solid var(--bd); text-align: right; }
+    tr:last-child td { border-bottom: none; }
+    .delta-pos { color: var(--fg-muted); }
+    .delta-drop { color: var(--ok); font-weight: 600; }
+    .cost-saved { color: var(--ok); font-weight: 600; }
+    .cost-num { font: 700 18px/1.15 var(--mono); }
+    .model-list { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--bd); display: flex; flex-direction: column; gap: 3px; }
+    .model-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font: 10px/1.3 var(--mono); color: var(--fg-muted); }
+    .model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+    .empty { text-align: center; color: var(--fg-muted); padding: 28px 12px; background: var(--card-bg); border: 1px dashed var(--bd); border-radius: 8px; }
+    .foot { font: 10px/1.3 var(--mono); color: var(--fg-muted); text-align: right; }
+    .codex-badge-run { background: rgba(46, 158, 91, 0.15); color: var(--ok); font-weight: 600; }
+    .codex-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 7px; }
+    .codex-stat { background: var(--muted-bg); border-radius: 6px; padding: 5px 7px; min-width: 0; }
+    .codex-task { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .codex-sub-tag { font-size: 9px; padding: 0 3px; border-radius: 3px; background: var(--muted-bg); color: var(--fg-muted); margin-right: 3px; }
+    .codex-dot-run { color: var(--ok); font-weight: 700; }
+    .codex-dot-done { color: var(--fg-muted); }
+    .codex-ref-cost { margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--bd); font: 10px/1.3 var(--mono); color: var(--fg-muted); }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+  <div class="row header">
+    <div class="title">
+      <span>Context</span>
+      <span id="modelBadge" class="badge">loading...</span>
+    </div>
+    <div class="controls">
+      <select id="limitSelect" title="上下文窗口上限">
+        <option value="auto">自动</option>
+        <option value="200000">200K</option>
+        <option value="256000">256K</option>
+        <option value="1000000">1M</option>
+        <option value="2000000">2M</option>
+      </select>
+      <button id="overlayBtn" type="button" title="启动独立置顶悬浮窗（切会话常驻）">📌 悬浮窗</button>
+      <button id="currBtn" type="button" title="切换美元/人民币">USD</button>
+      <button id="refreshBtn" type="button" title="立即刷新">↻</button>
+    </div>
+  </div>
+  <div id="content"><div class="empty">正在读取当前会话上下文...</div></div>
+  </main>
+  <script>
+    (() => {
+      const POLL_MS = 2000;
+      const STORAGE_KEY = 'context-meter-limit';
+      const CURR_KEY = 'context-meter-curr';
+      const USD_TO_CNY = 7.25;
+      const params = new URLSearchParams(window.location.search);
+      const $ = (id) => document.getElementById(id);
+      const limitSelect = $('limitSelect');
+      const currBtn = $('currBtn');
+      limitSelect.value = localStorage.getItem(STORAGE_KEY) || 'auto';
+      let currency = localStorage.getItem(CURR_KEY) || 'USD';
+      currBtn.textContent = currency === 'CNY' ? '¥CNY' : '$USD';
+      let lastData = null;
+
+      function fmtCost(usd) {
+        if (!Number.isFinite(usd)) return currency === 'CNY' ? '¥0.00' : '$0.00';
+        const v = currency === 'CNY' ? usd * USD_TO_CNY : usd;
+        const sym = currency === 'CNY' ? '¥' : '$';
+        if (v === 0) return sym + '0.00';
+        if (v < 0.001) return sym + v.toFixed(4);
+        if (v < 0.1) return sym + v.toFixed(3);
+        return sym + v.toFixed(2);
+      }
+
+      const currentConv = () => window.sidecar?.conversationId || params.get('conversationId') || '';
+
+      function fmtTok(n) {
+        if (!Number.isFinite(n)) return '0';
+        const abs = Math.abs(n);
+        if (abs >= 1_000_000) return (n / 1_000_000).toFixed(2) + 'M';
+        if (abs >= 10_000) return (n / 1_000).toFixed(1) + 'K';
+        if (abs >= 1_000) return (n / 1_000).toFixed(2) + 'K';
+        return String(Math.round(n));
+      }
+
+      function fmtTime(iso) {
+        if (!iso) return '-';
+        const d = new Date(iso);
+        return Number.isNaN(d.getTime()) ? '-' : d.toTimeString().slice(0, 8);
+      }
+
+      const barColor = (pct) => (pct >= 80 ? 'var(--danger)' : pct >= 60 ? 'var(--warn)' : 'var(--ok)');
+
+      function renderSparkline(turns, limit) {
+        if (!turns.length) return '';
+        const w = 300, h = 56, pad = 4;
+        const maxVal = Math.max(limit * 0.15, ...turns.map((t) => t.contextTokens), 1);
+        const pts = turns.map((t, i) => ({
+          x: turns.length === 1 ? w - pad : pad + (i / (turns.length - 1)) * (w - pad * 2),
+          y: h - pad - Math.min(1, t.contextTokens / maxVal) * (h - pad * 2),
+          compacted: t.compacted,
+        }));
+        const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        const area = `${line} L${pts[pts.length - 1].x.toFixed(1)},${h - pad} L${pts[0].x.toFixed(1)},${h - pad} Z`;
+        const dots = pts.filter((p) => p.compacted).map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="var(--ok)" />`).join('');
+        return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${area}" fill="var(--accent)" fill-opacity="0.14" /><path d="${line}" fill="none" stroke="var(--accent)" stroke-width="1.8" />${dots}</svg>`;
+      }
+
+      function escHtml(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      }
+
+      function shortModel(m) {
+        return String(m || '').replace(/^gemini-/i, '').replace(/-preview$/i, '').replace(/-medium$/i, '-m').replace(/-high$/i, '-h').replace(/-low$/i, '-l') || '-';
+      }
+
+      function shortCodexModel(m, effort) {
+        const base = String(m || '').replace(/^gpt-/i, '');
+        if (!base) return '-';
+        const ef = String(effort || '').toLowerCase();
+        const tag = ef === 'high' ? 'h' : ef === 'medium' ? 'm' : ef === 'low' ? 'l' : ef === 'xhigh' ? 'xh' : ef === 'minimal' ? 'min' : (ef ? ef.slice(0, 2) : '');
+        return tag ? `${base}(${tag})` : base;
+      }
+
+      function fmtDur(sec) {
+        const s = Math.max(0, Math.round(Number(sec) || 0));
+        if (s < 60) return `${s}s`;
+        if (s < 3600) return `${Math.floor(s / 60)}m${s % 60}s`;
+        return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
+      }
+
+      function renderCodex(c) {
+        if (!c || !c.sessionCount) return '';
+        const ct = c.totals || {};
+        const countBadge = `${c.sessionCount} 次${c.subagentCount ? ` + ${c.subagentCount} 子代理` : ''}`;
+        const runBadge = c.runningCount > 0 ? `<span class="badge codex-badge-run">● ${c.runningCount} 运行中</span>` : '';
+        const byModelRows = (Array.isArray(c.byModel) ? c.byModel : []).map((m) => {
+          const mTitle = `${m.model}${m.effort ? ` (${m.effort})` : ''}`;
+          const right = `${m.sessions}次${m.subagents ? `+${m.subagents}子` : ''} · ${m.calls}轮 · 新入 ${fmtTok(m.inputTokens)} · 输出 ${fmtTok(m.outputTokens)} · ${m.pricingKnown ? fmtCost(m.costUsd) : '订阅/无公开单价'}`;
+          return `<div class="model-row"><span class="model-name" title="${escHtml(mTitle)}">${escHtml(mTitle)}</span><span>${escHtml(right)}</span></div>`;
+        }).join('');
+        const refCostHtml = ct.pricedSessionCount > 0
+          ? `<div class="codex-ref-cost">已公开单价模型参考费用（不计入 Gemini 合计）：<b>${fmtCost(ct.knownCostUsd)}</b>${ct.knownCacheSavedUsd > 0 ? ` · 缓存省 ${fmtCost(ct.knownCacheSavedUsd)}` : ''}（${ct.pricedSessionCount} 个会话）</div>`
+          : '';
+        const sessRows = (Array.isArray(c.sessions) ? c.sessions : []).map((s) => {
+          const dot = s.status === 'running'
+            ? '<span class="codex-dot-run">●</span>'
+            : (s.status === 'completed' ? '<span class="codex-dot-done">✓</span>' : '<span class="codex-dot-done">–</span>');
+          const subTag = s.agySubagentRole ? `<span class="codex-sub-tag" title="${escHtml(s.agySubagentRole)}">[子代理]</span>` : '';
+          const indentPx = s.depth > 0 ? Math.min(s.depth, 3) * 10 : 0;
+          const label = s.depth > 0 ? `↳ ${s.subagentNickname || s.title}` : s.title;
+          const tip = [
+            s.title,
+            `Session: ${s.sessionId}`,
+            `模型: ${s.model || '-'}${s.effort ? ` (${s.effort})` : ''} · ${s.pricingLabel || ''}`,
+            `耗时: ${fmtDur(s.durationSec)} · 思考输出: ${fmtTok(s.reasoningTokens)}`,
+            `上下文: ${fmtTok(s.lastContextTokens)} / ${fmtTok(s.contextWindow)}`,
+            s.agySubagentRole ? `AGY子代理: ${s.agySubagentRole}` : '',
+          ].filter(Boolean).join('\n');
+          return `<tr title="${escHtml(tip)}"><td class="codex-task" style="${indentPx ? `padding-left:${indentPx + 4}px` : ''}">${dot} ${subTag}${escHtml(label)}</td><td>${escHtml(shortCodexModel(s.model, s.effort))}</td><td>${escHtml(String(s.calls ?? 0))}</td><td>${fmtTok(s.lastContextTokens)}</td><td>${fmtTok(s.inputTokens)}</td><td>${(Number(s.cacheHitPct) || 0).toFixed(0)}%</td><td>${fmtTok(s.outputTokens)}</td><td>${escHtml(fmtTime(s.startedAt || s.updatedAt))}</td></tr>`;
+        }).join('');
+
+        return `
+          <div class="card">
+            <div class="row">
+              <div class="sec-title" style="margin-bottom:0;color:var(--fg)">Codex 委派用量</div>
+              <div class="controls"><span class="badge">${escHtml(countBadge)}</span>${runBadge}</div>
+            </div>
+            <div class="codex-grid">
+              <div class="codex-stat"><div class="stat-label">新输入</div><div class="stat-val">${fmtTok(ct.inputTokens)}</div><div class="stat-sub">未命中缓存部分</div></div>
+              <div class="codex-stat"><div class="stat-label">缓存读取 (${(ct.overallCacheHitPct || 0).toFixed(1)}%)</div><div class="stat-val">${fmtTok(ct.cachedInputTokens)}</div><div class="stat-sub">总输入 ${fmtTok(ct.totalPromptTokens)}</div></div>
+              <div class="codex-stat"><div class="stat-label">输出 (含思考)</div><div class="stat-val">${fmtTok(ct.outputTokens)}</div><div class="stat-sub">其中思考 ${fmtTok(ct.reasoningTokens)}</div></div>
+              <div class="codex-stat"><div class="stat-label">总调用 / 峰值上下文</div><div class="stat-val">${c.totalCalls} 轮</div><div class="stat-sub">峰值 ${fmtTok(ct.peakContextTokens)}</div></div>
+            </div>
+            ${byModelRows ? `<div class="model-list">${byModelRows}</div>` : ''}
+            ${refCostHtml}
+          </div>
+          <div class="card">
+            <div class="row sec-title"><span>Codex 调起明细（最新在前）</span><span>${c.sessions.length} 条</span></div>
+            <div class="table-wrap"><table><thead><tr><th>任务</th><th>模型</th><th>轮</th><th>上下文</th><th>新输入</th><th>缓存</th><th>输出</th><th>时间</th></tr></thead><tbody>${sessRows}</tbody></table></div>
+          </div>`;
+      }
+
+      function render(data) {
+        lastData = data;
+        $('modelBadge').textContent = data?.model || 'no model';
+        if (!data || !data.found || !data.current) {
+          const cid = data?.conversationId || currentConv() || '(未获取到会话ID)';
+          $('content').innerHTML = `<div class="empty">暂无上下文记录<br><span style="font-family:var(--mono);font-size:10px">${escHtml(cid)}</span></div>${renderCodex(data?.codex)}`;
+          return;
+        }
+        const sel = limitSelect.value;
+        const limit = sel === 'auto' ? (data.defaultLimit || 1_000_000) : Number(sel);
+        const cur = data.current, tot = data.totals;
+        const cost = tot.cost || { totalUsd: 0, inputUsd: 0, cacheUsd: 0, outputUsd: 0, cacheSavedUsd: 0 };
+        const byModel = Array.isArray(tot.byModel) ? tot.byModel : [];
+        const multiModel = byModel.length > 1;
+        const rate = data.pricing;
+        const rateText = multiModel
+          ? `本会话共切换 ${byModel.length} 个模型，已按逐轮实际模型分别计价`
+          : (rate ? `${rate.label} ($${rate.input}/$${rate.output}/$${rate.cache})` : '');
+        const modelBreakdownHtml = multiModel
+          ? `<div class="model-list">${byModel.map((m) => `<div class="model-row"><span class="model-name" title="${escHtml(m.model)}">${escHtml(m.model)}</span><span>${m.calls}轮 · ${fmtCost(m.costUsd)}</span></div>`).join('')}</div>`
+          : '';
+        const pendingCp = data.pendingCompaction || null;
+        const measuredCp = pendingCp && Number.isFinite(pendingCp.measuredPostTokens) ? pendingCp.measuredPostTokens : null;
+        const isPendingUnmeasured = Boolean(pendingCp && measuredCp === null);
+        const effCtx = measuredCp !== null ? measuredCp : cur.contextTokens;
+        const pct = isPendingUnmeasured ? 0 : Math.min(100, (effCtx / limit) * 100);
+        const color = isPendingUnmeasured ? 'var(--ok)' : barColor(pct);
+        window.sidecar?.ui?.setTabTitle?.(
+          isPendingUnmeasured
+            ? 'Context · ✂ 已压缩'
+            : `Context · ${measuredCp !== null ? '✂ ' : ''}${fmtTok(effCtx)}`
+        );
+        const heroTitleHtml = isPendingUnmeasured
+          ? '已压缩 · 待下轮确认'
+          : `${measuredCp !== null ? '✂ ' : ''}${fmtTok(effCtx)} <span style="font-size:13px;color:var(--fg-muted);font-weight:500">/ ${fmtTok(limit)}</span>`;
+        const heroSubText = isPendingUnmeasured
+          ? `原 ${fmtTok(pendingCp.preContextTokens || cur.contextTokens)} · 摘要 ${fmtTok(pendingCp.summaryOutputTokens || 0)} tok · 发下条消息后刷新精确值`
+          : (measuredCp !== null
+            ? `已压缩（原 ${fmtTok(pendingCp.preContextTokens || cur.contextTokens)} → 实测 ${fmtTok(measuredCp)} · 摘要 ${fmtTok(pendingCp.summaryOutputTokens || 0)} tok）`
+            : `新输入 ${fmtTok(cur.inputTokens)} + 缓存 ${fmtTok(cur.cacheReadTokens)} · 命中 ${cur.cacheHitPct.toFixed(1)}%`);
+        const heroPctText = isPendingUnmeasured ? '✂' : `${pct.toFixed(1)}%`;
+        const heroFootRight = isPendingUnmeasured ? '下轮更新' : `剩余约 ${fmtTok(Math.max(0, limit - effCtx))}`;
+        const rows = [...data.turns].reverse().slice(0, 40).map((t) => {
+          const dStr = t.delta >= 0 ? `+${fmtTok(t.delta)}` : fmtTok(t.delta);
+          const mCell = multiModel ? `<td title="${escHtml(t.model)}">${escHtml(shortModel(t.model))}</td>` : '';
+          return `<tr title="${escHtml(t.model)}"><td>#${escHtml(String(t.step))}${t.compacted ? ' ✂' : ''}</td>${mCell}<td>${fmtTok(t.contextTokens)}</td><td class="${t.compacted ? 'delta-drop' : 'delta-pos'}">${dStr}</td><td>${(Number(t.cacheHitPct) || 0).toFixed(0)}%</td><td>${fmtTok(t.outputTokens)}</td><td>${fmtCost(t.costUsd)}</td><td>${escHtml(fmtTime(t.createdAt))}</td></tr>`;
+        }).join('');
+
+        $('content').innerHTML = `
+          <div class="card">
+            <div class="row">
+              <div>
+                <div class="hero-num">${heroTitleHtml}</div>
+                <div class="hero-sub">${heroSubText}</div>
+              </div>
+              <div class="pct" style="color:${color}">${heroPctText}</div>
+            </div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(2)}%;background:${color}"></div></div>
+            <div class="row hero-sub"><span>最新输出 ${fmtTok(cur.outputTokens)} tok</span><span>${heroFootRight}</span></div>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div>
+                <div class="stat-label">折合 Gemini API 费用（按逐轮模型分别计价）</div>
+                <div class="cost-num">${fmtCost(cost.totalUsd)} <span style="font-size:11px;font-weight:500;color:var(--fg-muted)">本轮 ${fmtCost(cur.costUsd)}</span></div>
+              </div>
+              <div class="cost-saved" style="text-align:right;font:600 11px/1.3 var(--mono)">缓存省 ${fmtCost(cost.cacheSavedUsd)}</div>
+            </div>
+            <div class="hero-sub" style="margin-top:4px">新输入 ${fmtCost(cost.inputUsd)} · 缓存 ${fmtCost(cost.cacheUsd)} · 输出 ${fmtCost(cost.outputUsd)}</div>
+            <div class="stat-sub" style="margin-top:3px">${escHtml(rateText)}</div>
+            ${modelBreakdownHtml}
+          </div>
+          <div class="grid">
+            <div class="stat"><div class="stat-label">累计新输入</div><div class="stat-val">${fmtTok(tot.inputTokens)}</div><div class="stat-sub">未命中缓存部分</div></div>
+            <div class="stat"><div class="stat-label">累计缓存读取</div><div class="stat-val">${fmtTok(tot.cacheReadTokens)}</div><div class="stat-sub">总命中率 ${tot.overallCacheHitPct.toFixed(1)}%</div></div>
+            <div class="stat"><div class="stat-label">累计输出</div><div class="stat-val">${fmtTok(tot.outputTokens)}</div><div class="stat-sub">共 ${tot.calls} 次模型调用</div></div>
+            <div class="stat"><div class="stat-label">会话步骤</div><div class="stat-val">${data.stepCounts.total} 步</div><div class="stat-sub">压缩 ${tot.compactionCount} 次 · 错误 ${data.stepCounts.error}</div></div>
+          </div>
+          <div class="card">
+            <div class="row sec-title"><span>上下文增长趋势</span><span>${data.turns.length} 轮</span></div>
+            ${renderSparkline(data.turns, limit)}
+          </div>
+          <div class="card">
+            <div class="sec-title">逐轮明细（最新在前）</div>
+            <div class="table-wrap"><table><thead><tr><th>步</th>${multiModel ? '<th>模型</th>' : ''}<th>上下文</th><th>增量</th><th>缓存</th><th>输出</th><th>费用</th><th>时间</th></tr></thead><tbody>${rows}</tbody></table></div>
+          </div>
+          ${renderCodex(data.codex)}
+          <div class="foot">ID: ${escHtml(data.conversationId.slice(0, 8))} · 更新于 ${fmtTime(data.updatedAt)} · v6</div>`;
+      }
+
+      async function poll() {
+        try {
+          const conv = currentConv();
+          const res = await fetch(`/api/context${conv ? `?conversationId=${encodeURIComponent(conv)}` : ''}`);
+          if (res.ok) render(await res.json());
+        } catch (err) { console.error('context-meter poll failed:', err); }
+      }
+
+      limitSelect.addEventListener('change', () => { localStorage.setItem(STORAGE_KEY, limitSelect.value); if (lastData) render(lastData); });
+      currBtn.addEventListener('click', () => {
+        currency = currency === 'USD' ? 'CNY' : 'USD';
+        localStorage.setItem(CURR_KEY, currency);
+        currBtn.textContent = currency === 'CNY' ? '¥CNY' : '$USD';
+        if (lastData) render(lastData);
+      });
+      $('overlayBtn').addEventListener('click', async () => {
+        const btn = $('overlayBtn');
+        const old = btn.textContent;
+        btn.textContent = '启动中…';
+        try {
+          const fetcher = window.sidecar?.fetch || fetch;
+          const res = await fetcher('/api/launch-overlay', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ conversationId: currentConv() }),
+          });
+          const j = res.ok ? await res.json() : { ok: false };
+          btn.textContent = j.ok ? '✓ 已置顶' : '启动失败';
+        } catch (err) {
+          console.error('launch overlay failed:', err);
+          btn.textContent = '启动失败';
+        }
+        setTimeout(() => { btn.textContent = old; }, 1800);
+      });
+      $('refreshBtn').addEventListener('click', poll);
+      poll();
+      setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+    })();
+  </script>
+</body>
+</html>

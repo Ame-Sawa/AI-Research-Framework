@@ -5,15 +5,16 @@ TARGET="${HOME}/.codex/skills"
 antigravity="$HOME/.gemini/config"
 codex="$HOME/.codex"
 opencode="$HOME/.config/opencode"
-hooks=false rules=false codex_hook=false open_code=false force=false
+hooks=false rules=false codex_hook=false open_code=false sidecars=false force=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --bootstrap) hooks=true rules=true codex_hook=true open_code=true; shift ;;
+    --bootstrap) hooks=true rules=true codex_hook=true open_code=true sidecars=true; shift ;;
     --with-hooks) hooks=true; shift ;;
     --with-rules) rules=true; shift ;;
     --with-codex-hook) codex_hook=true; shift ;;
     --with-opencode) open_code=true; shift ;;
+    --with-sidecars) sidecars=true; shift ;;
     --force-rules) force=true; shift ;;
     --antigravity-config-dir) antigravity="${2:?Missing directory}"; shift 2 ;;
     --codex-config-dir) codex="${2:?Missing directory}"; shift 2 ;;
@@ -24,7 +25,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     *)
       echo "Unknown option: $1" >&2
-      echo "Usage: $0 [--target <dir>] [--bootstrap] [--with-{hooks,rules,codex-hook,opencode}] [--force-rules]" >&2
+      echo "Usage: $0 [--target <dir>] [--bootstrap] [--with-{hooks,rules,codex-hook,opencode,sidecars}] [--force-rules]" >&2
       exit 1
       ;;
   esac
@@ -69,7 +70,7 @@ install_config_file() {
   echo "[OK] Installed $file"
 }
 
-if "$hooks" || "$codex_hook"; then
+if "$hooks" || "$codex_hook" || "$sidecars"; then
   python_cmd=python3
   python3 -V >/dev/null 2>&1 || python_cmd=python
 fi
@@ -86,6 +87,9 @@ fi
 if "$open_code"; then
   install_config_file opencode/AGENTS.md "$opencode"
   install_config_file opencode/opencode.jsonc "$opencode"
+fi
+if "$sidecars"; then
+  "$python_cmd" -X utf8 "$REPO_ROOT/sidecars/context-meter/install_sidecar.py" --config-dir "$antigravity"
 fi
 
 echo ""

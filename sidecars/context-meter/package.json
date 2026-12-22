@@ -1,0 +1,6 @@
+{
+  "name": "context-meter",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Lightweight local sidecar to inspect current conversation context token usage"
+}

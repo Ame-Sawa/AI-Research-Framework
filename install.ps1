@@ -5,6 +5,7 @@ param(
     [switch]$WithRules,
     [switch]$WithCodexHook,
     [switch]$WithOpenCode,
+    [switch]$WithSidecars,
     [switch]$ForceRules,
     [string]$AntigravityConfigDir = (Join-Path $env:USERPROFILE ".gemini\config"),
     [string]$CodexConfigDir = (Join-Path $env:USERPROFILE ".codex"),
@@ -67,6 +68,10 @@ if ($Bootstrap -or $WithCodexHook) {
 if ($Bootstrap -or $WithOpenCode) {
     Install-ConfigFile "configs\opencode\AGENTS.md" $OpenCodeConfigDir
     Install-ConfigFile "configs\opencode\opencode.jsonc" $OpenCodeConfigDir
+}
+if ($Bootstrap -or $WithSidecars) {
+    & python -X utf8 (Join-Path $RepoRoot "sidecars\context-meter\install_sidecar.py") --config-dir $AntigravityConfigDir
+    if ($LASTEXITCODE -ne 0) { throw "Antigravity sidecar installation failed" }
 }
 
 Write-Host "`nDone. Synced $($skills.Count) skills to $Target"
